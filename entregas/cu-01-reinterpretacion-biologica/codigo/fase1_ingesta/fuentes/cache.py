@@ -1,8 +1,9 @@
 """Caché JSON en disco con escritura atómica, común a todas las fuentes.
 
 Las cachés que dicen qué artículos hay (caduca=True) guardan al lado, en `<caché>.fechas.json`, la fecha de
-descarga de cada clave. Al cargarlas se quita lo que tiene más de config.dias_cache() días y la fuente, que
-descarga lo que falta, lo vuelve a buscar (specs/caducidad-caches.md). Las claves sin fecha toman la del fichero.
+descarga de cada clave. Al cargarlas se deja fuera lo que tiene más de config.dias_cache() días y la fuente, que
+descarga lo que falta, lo vuelve a buscar (specs/caducidad-caches.md). En disco no se borra nada: si no se pudo
+volver a descargar, sigue con su fecha vieja. Las claves sin fecha toman la del fichero.
 """
 import json
 import os
@@ -68,11 +69,27 @@ def cargar_json(ruta, defecto=None, caduca=False, hoy=None):
         return _leer(ruta)
     asegurar_fechas(ruta)
     hoy, dias, fechas = hoy or date.today(), dias_cache(), _fechas(ruta)
-    return {k: v for k, v in _leer(ruta).items() if (hoy - date.fromisoformat(fechas[k])).days <= dias}
+    # Sin fecha solo puede faltar si otro proceso escribió la caché entre las dos lecturas: cuenta como de hoy
+    return {k: v for k, v in _leer(ruta).items() if not _caducada(fechas.get(k), hoy, dias)}
+
+
+def _caducada(fecha, hoy, dias):
+    return fecha is not None and (hoy - date.fromisoformat(fecha)).days > dias
 
 
 def guardar_json(datos, ruta, caduca=False, hoy=None):
-    if caduca:  # antes que la caché: si se corta entre los dos, las claves nuevas quedan con la fecha de hoy
-        fechas, hoy = _fechas(ruta), (hoy or date.today()).isoformat()
-        _escribir({k: fechas.get(k, hoy) for k in datos}, fichero_fechas(ruta))
+    """Con caduca, lo caducado que no está en `datos` se conserva en disco con su fecha vieja (caducar solo decide qué
+    se vuelve a buscar, nunca qué se borra: sin red, subir los días en ⚙ lo recupera), y lo caducado que sí está en
+    `datos` es que se ha vuelto a descargar, así que lleva la fecha de hoy."""
+    if caduca:
+        hoy = hoy or date.today()
+        fechas, dias = _fechas(ruta), dias_cache()
+        en_disco = _leer(ruta) if os.path.exists(ruta) else {}
+        conservadas = {k: v for k, v in en_disco.items() if k not in datos}
+        nuevas = {k: (fechas[k] if k in fechas and not _caducada(fechas[k], hoy, dias) else hoy.isoformat())
+                  for k in datos}
+        nuevas.update({k: fechas.get(k, hoy.isoformat()) for k in conservadas})
+        datos = {**conservadas, **datos}
+        # Las fechas antes que la caché: si se corta entre los dos, asegurar_fechas lo cuadra al cargar
+        _escribir(nuevas, fichero_fechas(ruta))
     _escribir(datos, ruta)

@@ -44,7 +44,7 @@ def construir_casos_y_cerrados(df: pd.DataFrame) -> Tuple[List[CasoProceso], Lis
     """(casos para el LLM, casos cerrados con no_menciona_gen, recuento). Los cerrados se devuelven para que
     la salida final de la Fase 2 los incluya como UNKNOWN."""
     genes = sorted({valor_texto(g).upper() for g in df["Gen"]})
-    mg = datos_mygene(genes)
+    mg = datos_mygene(genes, caduca=False)  # sin caducidad: solo alias, sin red (specs/caducidad-caches.md)
     proteinas = nombres_utiles(nombres_proteina(genes))  # solo para el filtro: el prompt sigue con los alias
     patrones = {g: patron_gen(g, mg[g]["Alias"], mg[g]["Nombre"], proteinas[g]) for g in genes}
 
