@@ -22,7 +22,7 @@ Este proyecto desarrolla un pipeline asistido por **Inteligencia Artificial** qu
 
 El signo puede venir de dos sitios:
 - **De Gene Ontology**, cuando su polaridad curada basta (triaje `aceptar_GO`). En ese caso no se consulta ningún modelo.
-- **De dos modelos de lenguaje que leen los _abstracts_.** Su veredicto solo se acepta con una **cita literal verificada** del artículo y con la confianza suficiente, o, si no la alcanza, cuando coincide con la polaridad curada de Gene Ontology. Además, se contrasta con la polaridad de Gene Ontology y entre los dos modelos. Los casos con evidencia en conflicto se marcan para revisión experta.
+- **De un modelo de lenguaje que lee los _abstracts_**, con un segundo modelo que solo responde si el primero falla. Su veredicto solo se acepta con una **cita literal verificada** del artículo y con la confianza suficiente, o, si no la alcanza, cuando coincide con la polaridad curada de Gene Ontology. Además, se contrasta con la polaridad de Gene Ontology. Los casos con evidencia en conflicto se marcan para revisión experta.
 
 A partir de esos signos se calcula un **Net Pathway Score**, integrado con la dirección de expresión de cada gen y contrastado con su _log2 Fold-Change_, que transforma las discrepancias en una conclusión biológica cuantitativa y explicable.
 
@@ -74,7 +74,7 @@ Para garantizar la entrega en plazo y la robustez del sistema, el proyecto sigue
 
 - **Limpieza:** Limpieza de los formatos HTML de los _abstracts_ sin alterar la nomenclatura biomédica ni recortar el texto, y una normalización aparte usada solo para verificar citas. Cada fila conserva su lista de origen (`Estado_Original`), de la que sale la dirección del gen (_up_ o _down_) que usará el scoring.
 
-- **Inferencia estructurada:** Extracción del signo funcional con **dos modelos de lenguaje gratuitos** ([ADR-005](decisions/adr-005-eleccion-modelo-coste-cero.md)): Gemini 3.5 Flash-Lite como principal y gpt-oss-120b (Groq) como secundario. La salida es JSON estricto y el modelo siempre da un veredicto y su confianza. El código pone `UNKNOWN` cuando la cita no se verifica o la confianza no llega al umbral (salvo que el veredicto coincida con la polaridad de GO), y marca para revisión los casos en conflicto ([ADR-003](decisions/adr-003-control-alucinaciones-unknown.md)).
+- **Inferencia estructurada:** Extracción del signo funcional con **dos modelos de lenguaje gratuitos** ([ADR-005](decisions/adr-005-eleccion-modelo-coste-cero.md)): Gemini 3.5 Flash-Lite como principal y gpt-oss-120b (Groq) como secundario, que solo responde si el principal falla. La salida es JSON estricto y el modelo siempre da un veredicto y su confianza. El código pone `UNKNOWN` cuando la cita no se verifica o la confianza no llega al umbral (salvo que el veredicto coincida con la polaridad de GO), y marca para revisión los casos en conflicto ([ADR-003](decisions/adr-003-control-alucinaciones-unknown.md)).
 
 - **Evaluación:** Benchmark de los modelos candidatos sobre un _gold set_ de 100 preguntas (65 de genes _up_ y 35 de genes _down_), con etiquetado a ciegas y doble etiqueta de cada caso ([spec](specs/benchmark-gold-set.md)).
 
@@ -125,9 +125,10 @@ Para garantizar la entrega en plazo y la robustez del sistema, el proyecto sigue
   |---|---|
   | [ADR-001](decisions/adr-001-rag-stateless.md) | Pipeline RAG con un LLM externo en lugar de un clasificador biomédico entrenado. |
   | [ADR-002](decisions/adr-002-europe-pmc-api.md) | Evidencias desde el GAF de Gene Ontology y abstracts de Europe PMC con respaldo en NCBI. |
-  | [ADR-003](decisions/adr-003-control-alucinaciones-unknown.md) | Control de alucinaciones: signo, estado y motivos, con verificación de citas, umbral de confianza y contraste con GO y entre modelos. |
+  | [ADR-003](decisions/adr-003-control-alucinaciones-unknown.md) | Control de alucinaciones: signo, estado y motivos, con verificación de citas, umbral de confianza, contraste con GO y un segundo modelo como respaldo. |
   | [ADR-004](decisions/adr-004-persistencia-ficheros-locales.md) | Persistencia en ficheros locales, sin bases de datos. |
   | [ADR-005](decisions/adr-005-eleccion-modelo-coste-cero.md) | Elección de modelos con coste cero mediante benchmark. |
+  | [ADR-006](decisions/adr-006-programa-de-escritorio.md) | Programa de Windows con instalador para la Fase 4. |
 
 - **Especificaciones funcionales:**
 
@@ -164,7 +165,8 @@ entregas/cu-01-reinterpretacion-biologica/
 │   ├── adr-002-europe-pmc-api.md                 # Ingesta: GAF de GO + Europe PMC + NCBI.
 │   ├── adr-003-control-alucinaciones-unknown.md  # Control de alucinaciones.
 │   ├── adr-004-persistencia-ficheros-locales.md  # Persistencia en ficheros locales.
-│   └── adr-005-eleccion-modelo-coste-cero.md     # Elección de modelos gratuitos.
+│   ├── adr-005-eleccion-modelo-coste-cero.md     # Elección de modelos gratuitos.
+│   └── adr-006-programa-de-escritorio.md         # Programa de escritorio e instalador.
 │
 ├── specs/                         # Especificaciones funcionales:
 │   ├── descarga-evidencias-go-pmc.md
@@ -201,11 +203,13 @@ El fichero `.gitignore` está en esta carpeta y excluye el entorno virtual, `cod
 
 Desde esta carpeta (`entregas/cu-01-reinterpretacion-biologica/`), con Python 3 y las dependencias de `codigo/requirements.txt`:
 
-1. **Claves:** copiar `codigo/.env.example` como `codigo/.env` y rellenar `GEMINI_API_KEY`, `GROQ_API_KEY` y, para la Fase 1, `NCBI_EMAIL` y `NCBI_API_KEY` (opcional). `codigo/.env` no se sube al repositorio: está en el `.gitignore`. Las variables de entorno del sistema tienen prioridad sobre el fichero. Cada clave del LLM admite varias separadas por comas (si una se queda sin cupo, se pasa a la siguiente), y la interfaz web las gestiona en ⚙ → token-api.
-2. **Fase 1:** `python codigo/fase1_ingesta/main.py`. Lee los Excels de CIMUS (`codigo/tools_cimus/NK_rutas_activadas_GO.xlsx` y `NK_rutas_suprimidas_GO.xlsx`) y escribe `codigo/fase1_ingesta/fase1_dataset_abstracts.xlsx`. Con el Excel completo, la primera ejecución descarga el OBO, el GAF y unos 33.900 _abstracts_ (casi una hora); con las cachés tarda unos minutos. Con una sola ruta, el recorrido completo de las tres fases tarda unos 2,4 min ([`docs/kpis.md`](docs/kpis.md)).
+1. **Claves:** copiar `codigo/.env.example` como `codigo/.env` y rellenar `GEMINI_API_KEY`, `GROQ_API_KEY` y, para la Fase 1, `NCBI_EMAIL` y `NCBI_API_KEY` (opcional). `codigo/.env` no se sube al repositorio: está en el `.gitignore`. Las variables de entorno del sistema tienen prioridad sobre el fichero. Cada clave del LLM admite varias separadas por comas (si una se queda sin cupo, se pasa a la siguiente), y la interfaz web las gestiona en ⚙ → token-api, igual que la clave y el correo de NCBI.
+2. **Fase 1:** `python codigo/fase1_ingesta/main.py`. Lee los Excels del estudio (`codigo/estudio.json`; por defecto, los de CIMUS: `codigo/tools_cimus/NK_rutas_activadas_GO.xlsx` y `NK_rutas_suprimidas_GO.xlsx`) y escribe `codigo/fase1_ingesta/fase1_dataset_abstracts.xlsx`. Con el Excel completo, la primera ejecución descarga el OBO, el GAF y unos 33.900 _abstracts_ (casi una hora); con las cachés tarda unos minutos. Con una sola ruta en frío, el recorrido completo de las tres fases tarda entre 2,4 y 22 min (unos 2 min por gen el 25/11), sobre todo según lo rápido que responda Europe PMC; con las cachés hechas, entre 9 y 20 s ([`docs/kpis.md`](docs/kpis.md)).
 3. **Fase 2:** desde `codigo/`, `python -m fase2_inferencia ejecutar`. Escribe `codigo/data/fase2_resultados.xlsx`. Si se agota el límite diario de un modelo, basta con volver a lanzar el mismo comando. Sin llamar a ningún modelo, `python -m fase2_inferencia CD7` muestra la primera llamada que se enviaría para un gen.
-4. **Fase 3:** desde `codigo/`, `python -m fase3_scoring`. Lee las salidas de las Fases 1 y 2 y escribe `codigo/data/fase3_scoring.xlsx` en unos segundos, sin red. Si existe `codigo/tools_cimus/NK_cells_DESeq2_results.xlsx`, lo usa solo para la sensibilidad (`NPS_log2FC`); un tercer argumento cambia ese fichero, o `ninguno` lo omite.
-5. **Fase 4 (interfaz web):** desde `codigo/`, `python fase4_frontend/api_puente.py` (puente con las fases); y desde `codigo/fase4_frontend/`, `npm install` la primera vez y `npm run dev`, que abre la interfaz en `http://localhost:5173/`. Allí se suben los Excels de rutas, se elige una ruta y se ejecuta entera ([instrucciones](codigo/fase4_frontend/instrucciones_uso_frontend.md)). Para quien no use la terminal hay un programa de Windows con instalador: desde `codigo/`, `python empaquetado/construir.py` genera `Instalar CU-01 PathScore Studio.exe`, que no necesita Python ni Node ([ADR-006](decisions/adr-006-programa-de-escritorio.md)).
+4. **Fase 3:** desde `codigo/`, `python -m fase3_scoring`. Lee las salidas de las Fases 1 y 2 y escribe `codigo/data/fase3_scoring.xlsx` en unos segundos, sin red. Si el estudio tiene tabla de log2FC (en CIMUS, `codigo/tools_cimus/NK_cells_DESeq2_results.xlsx`) y existe, la usa solo para la sensibilidad (`NPS_log2FC`); un tercer argumento cambia ese fichero, o `ninguno` lo omite.
+5. **Fase 4 (interfaz web):** desde `codigo/`, `python fase4_frontend/api_puente.py` (puente con las fases); y desde `codigo/fase4_frontend/`, `npm install` la primera vez y `npm run dev`, que abre la interfaz en `http://localhost:5173/`. Allí se suben los Excels de rutas, se elige una ruta y se ejecuta entera ([instrucciones](codigo/fase4_frontend/instrucciones_uso_frontend.md)). Para quien no use la terminal hay un programa de Windows con instalador: desde `codigo/`, `python empaquetado/construir.py` genera `Instalar PathwayPulse.exe`, que no necesita Python ni Node ([ADR-006](decisions/adr-006-programa-de-escritorio.md)).
 6. **Benchmark:** desde `codigo/`, `python evaluacion/evaluar_gold.py`, con el uso descrito en la [spec del benchmark](specs/benchmark-gold-set.md).
+**Otro tipo celular u otro tejido** (#51): el pipeline no está atado a las células NK de laringe y faringe. Basta con cambiar `codigo/estudio.json` (o apuntar la variable `ESTUDIO_JSON` a otro fichero): el tipo celular y su término de Cell Ontology, si es inmune, tumoral u otra, el tejido, los dos Excels de rutas (mismas columnas que los de CIMUS) y la tabla de log2FC, si la hay. La interfaz ya tiene el selector de célula y la subida de la tabla de log2FC, congelados hasta la versión 2 (#52). Siguen siendo solo de humano, y la precisión solo está medida con NK ([spec de ingesta](specs/descarga-evidencias-go-pmc.md), apartado «Estudio»).
+
 7. **Pruebas:** desde `codigo/`, `python -m pytest`. No usan la red ni las claves de `.env`. Las de la lógica de la interfaz (TypeScript) las lanza también, con node; sin node, se saltan.
 

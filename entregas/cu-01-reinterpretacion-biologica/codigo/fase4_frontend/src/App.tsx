@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, useContext } from 'react';
 import {
   UploadCloud,
   FileSpreadsheet,
@@ -12,13 +12,15 @@ import {
   Play,
   Moon,
   Sun,
-  X
+  X,
+  Lock
 } from 'lucide-react';
 import { colorLectura, formatoNPS, loadXLSX, mensaje, MOTIVO_AGOTADO, NOMBRE_PROVEEDOR } from './comun';
 import ExcelResultados from './ExcelResultados';
 import { MenuAjustes, PanelTokens } from './TokenApi';
 import Progreso, { Girador } from './Progreso';
 import Logo from './Logo';
+import { celulaPenaliza, celulasQuePesanEntero, ESTUDIO_NK, EstudioContexto, etiquetaEstudio, extrasVersion2, leerEstudio, leerTablaLog2fc, TIPO_CELULAR_TEXTO, VERSION_2, type Estudio } from './estudio';
 import { aplicarCriterio, genesParaCambiar, MIN_COBERTURA, MIN_PARES_CON_SIGNO, recalcularRuta, UMBRAL_NPS, type Criterio } from './lectura';
 
 // En desarrollo (npm run dev) el puente va aparte, en el 8000. Compilada (npm run build), la sirve el propio puente
@@ -196,21 +198,19 @@ const motivos = (m: string | null | undefined) =>
   (m || '').split('|').map((x) => x.trim()).filter(Boolean).map((x) => MOTIVO_TEXTO[x] || x);
 
 // Peso de cada voto en la Fase 3 (fase3_scoring/config.py): confianza / 100, por 0,5 si el estudio no es en humano,
-// otro 0,5 si no es en células inmunes y por FACTOR_FUENTE_GO (lo envía el puente) si el artículo lo cita la
+// otro 0,5 si su tipo celular no es de la clase de la célula del estudio (src/estudio.ts) y por FACTOR_FUENTE_GO (lo envía el puente) si el artículo lo cita la
 // anotación de GO. Un gen con menos de MIN_PESO_EVIDENCIA a su favor tiene evidencia débil.
-const MIN_PESO_EVIDENCIA = 1;
+const MIN_PESO_EVIDENCIA = 0.7;
 const ORGANISMOS_VALIDOS = ['human', 'not_stated', ''];
-const TIPOS_CELULARES_VALIDOS = ['NK', 'T', 'other_immune', 'not_stated', ''];
 const ORGANISMO_TEXTO: Record<string, string> = { mouse: 'ratón', rat: 'rata', other: 'otro organismo' };
-const CELULA_TEXTO: Record<string, string> = { tumor: 'células tumorales', other: 'células no inmunes' };
 
 const coma = (v: number) => v.toFixed(2).replace('.', ',');
 
-const calculoPeso = (v: Voto) => {
+const calculoPeso = (v: Voto, estudio: Estudio) => {
   const factores: string[] = [];
   if (v.Factor_GO) factores.push(`${String(v.Factor_GO).replace('.', ',')} por citarlo la anotación de GO`);
   if (!ORGANISMOS_VALIDOS.includes(v.Organismo)) factores.push(`0,5 por ser en ${ORGANISMO_TEXTO[v.Organismo] || v.Organismo}`);
-  if (!TIPOS_CELULARES_VALIDOS.includes(v.Tipo_celular)) factores.push(`0,5 por ser en ${CELULA_TEXTO[v.Tipo_celular] || v.Tipo_celular}`);
+  if (celulaPenaliza(estudio, v.Tipo_celular)) factores.push(`0,5 por ser en ${TIPO_CELULAR_TEXTO[v.Tipo_celular] || v.Tipo_celular}`);
   const confianza = v.Confianza === null ? 'confianza por defecto 50 %' : `confianza ${v.Confianza} %`;
   return factores.length ? `${coma(v.Peso)} (${confianza} × ${factores.join(' × ')})` : `${coma(v.Peso)} (${confianza})`;
 };
@@ -253,13 +253,13 @@ const PesoEvidencia = ({ g, d }: { g: GeneContribution; d?: DetalleGen }) => {
       <div style={{ position: 'relative', width: '120px', height: '6px', backgroundColor: 'var(--c-1e293b)', borderRadius: '3px', overflow: 'hidden', display: 'flex' }}>
         {pos > 0 && barra(pos, 'var(--c-2dd4bf)')}
         {neg > 0 && barra(neg, 'var(--c-fb7185)')}
-        <div title="Umbral: peso 1" style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', backgroundColor: 'var(--c-f8fafc)' }} />
+        <div title="Umbral: peso 0,7" style={{ position: 'absolute', left: `${(MIN_PESO_EVIDENCIA / 2) * 100}%`, top: 0, bottom: 0, width: '2px', backgroundColor: 'var(--c-f8fafc)' }} />
       </div>
       <div style={{ fontSize: '11px', color: debil ? 'var(--c-fbbf24)' : 'var(--c-cbd5e1)', marginTop: '3px' }}>
         {pos > 0 && <>{coma(pos)} activa</>}
         {pos > 0 && neg > 0 && ' · '}
         {neg > 0 && <>{coma(neg)} inhibe</>}
-        {debil && ' (débil, < 1)'}
+        {debil && ' (débil, < 0,7)'}
       </div>
     </div>
   );
@@ -318,12 +318,13 @@ const ChipGen = ({ g, onClick }: { g: GeneContribution; onClick: () => void }) =
           {fuente}
         </span>
       )}
-      {debil && <span title="Evidencia débil (peso < 1)" style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: 'var(--c-fbbf24)' }} />}
+      {debil && <span title="Evidencia débil (peso < 0,7)" style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: 'var(--c-fbbf24)' }} />}
     </button>
   );
 };
 
 const Veredicto = ({ r, pares, onGen }: { r: PathwayResult; pares: GeneContribution[]; onGen: (gen: string) => void }) => {
+  const estudio = useContext(EstudioContexto);
   const activan = pares.filter((g) => Number(g.Contribucion) > 0);
   const inhiben = pares.filter((g) => Number(g.Contribucion) < 0);
   const noCuentan = pares.filter((g) => Number(g.Contribucion) === 0);
@@ -391,7 +392,7 @@ const Veredicto = ({ r, pares, onGen }: { r: PathwayResult; pares: GeneContribut
         {columna('No cuentan', noCuentan, 'var(--c-64748b)')}
       </div>
       <div style={{ fontSize: '11px', color: 'var(--c-94a3b8)' }}>
-        ▲ sobreexpresado · ▼ infraexpresado en NK · <span style={{ color: 'var(--c-38bdf8)' }}>GO</span> evidencia directa de Gene Ontology · artículos: lo decidió el LLM leyendo PubMed ·{' '}
+        ▲ sobreexpresado · ▼ infraexpresado en {estudio.celula} · <span style={{ color: 'var(--c-38bdf8)' }}>GO</span> evidencia directa de Gene Ontology · artículos: lo decidió el LLM leyendo PubMed ·{' '}
         <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', backgroundColor: 'var(--c-fbbf24)' }} /> evidencia débil. Pulsa un gen para ver su detalle.
       </div>
     </div>
@@ -417,6 +418,10 @@ const avisoLLM = (llm: Resultado['llm']): { texto: string; grave: boolean } | nu
 
 export default function App() {
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
+  const [estudio, setEstudio] = useState<Estudio>(ESTUDIO_NK);
+  // Versión 2 (#52): célula elegida y tabla de log2FC subida; congelados mientras VERSION_2 sea false
+  const [celulaElegida, setCelulaElegida] = useState<string>('');
+  const [log2fcSubido, setLog2fcSubido] = useState<{ nombre: string; valores: Record<string, number> } | null>(null);
   const [tema, setTema] = useState<'oscuro' | 'claro'>(() => {
     try {
       return localStorage.getItem('tema') === 'claro' ? 'claro' : 'oscuro';
@@ -473,6 +478,15 @@ export default function App() {
     const id = setInterval(check, 5000);
     return () => clearInterval(id);
   }, []);
+
+  // El estudio (tipo celular y tejido) lo da el puente; sin puente se queda el de CIMUS
+  useEffect(() => {
+    if (!backendOnline) return;
+    fetch(`${API_URL}/estudio`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => setEstudio(leerEstudio(d)))
+      .catch(() => setEstudio(ESTUDIO_NK));
+  }, [backendOnline]);
 
   // Mientras se ejecuta, se consulta al puente qué fase va por
   useEffect(() => {
@@ -608,6 +622,22 @@ export default function App() {
     }
   };
 
+  // Versión 2: tabla de log2FC para la próxima ejecución (Gen y log2FC, o la de DESeq2 tal cual)
+  const handleLog2fcUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !VERSION_2) return;
+    try {
+      const XLSX = await loadXLSX();
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const valores = leerTablaLog2fc(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]));
+      setLog2fcSubido({ nombre: file.name, valores });
+      setFeedback({ type: 'ok', msg: `log2FC de ${Object.keys(valores).length} genes leído de ${file.name}.` });
+    } catch (err) {
+      setFeedback({ type: 'err', msg: mensaje(err) });
+    }
+  };
+
   const quitarExcel = (lista: 'up' | 'down') => {
     const excel = lista === 'up' ? excelUp : excelDown;
     (lista === 'up' ? setExcelUp : setExcelDown)(null);
@@ -626,7 +656,7 @@ export default function App() {
       const res = await fetch(`${API_URL}/ejecutar-ruta`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rutaSel),
+        body: JSON.stringify({ ...rutaSel, ...extrasVersion2(VERSION_2, celulaElegida, log2fcSubido?.valores ?? null) }),
       });
       const d = await res.json();
       if (!res.ok || !d.ok) throw new Error(d.error || 'No se pudo lanzar la ejecución');
@@ -698,6 +728,7 @@ export default function App() {
   };
 
   return (
+    <EstudioContexto.Provider value={estudio}>
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--c-020617)', color: 'var(--c-f8fafc)', display: 'flex', flexDirection: 'column', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
 
       {/* HEADER */}
@@ -706,9 +737,9 @@ export default function App() {
           <Logo size={40} />
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '16px', fontWeight: 'bold' }}>CU-01 PathScore Studio</span>
+              <span style={{ fontSize: '16px', fontWeight: 'bold' }}>PathwayPulse</span>
               <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '999px', backgroundColor: 'rgba(20, 184, 166, 0.12)', color: 'var(--c-5eead4)', border: '1px solid rgba(20, 184, 166, 0.25)' }}>
-                Células NK · Laringe y Faringe (HNSC)
+                {etiquetaEstudio(estudio)}
               </span>
               <span style={{
                 fontSize: '10px',
@@ -809,6 +840,45 @@ export default function App() {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
             {huecoExcel('up')}
             {huecoExcel('down')}
+          </div>
+
+          {/* VERSIÓN 2 (#52): célula y tabla de log2FC de la ejecución. Se ven congelados mientras VERSION_2 sea false */}
+          <div
+            title={VERSION_2 ? undefined : 'Preparado para la versión 2: de momento se usa el estudio configurado'}
+            style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', marginBottom: '16px', padding: '10px 12px', borderRadius: '10px', border: '1px dashed var(--c-334155)', backgroundColor: 'var(--c-020617)', opacity: VERSION_2 ? 1 : 0.6 }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', padding: '2px 8px', borderRadius: '999px', border: '1px solid var(--c-334155)', color: 'var(--c-94a3b8)' }}>
+              {!VERSION_2 && <Lock size={12} />}
+              Versión 2
+            </span>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--c-cbd5e1)' }}>
+              Tipo celular
+              <select
+                disabled={!VERSION_2 || isRunning}
+                value={celulaElegida || estudio.cl_celula}
+                onChange={(e) => setCelulaElegida(e.target.value === estudio.cl_celula ? '' : e.target.value)}
+                style={{ padding: '5px 8px', borderRadius: '8px', border: '1px solid var(--c-334155)', backgroundColor: 'var(--c-1e293b)', color: 'var(--c-f8fafc)', fontSize: '12px', cursor: VERSION_2 ? 'pointer' : 'not-allowed' }}
+              >
+                {(estudio.celulas_disponibles?.length ? estudio.celulas_disponibles : [{ cl_celula: estudio.cl_celula, celula: estudio.celula }]).map((c) => (
+                  <option key={c.cl_celula} value={c.cl_celula}>{c.celula} ({c.cl_celula})</option>
+                ))}
+              </select>
+            </label>
+            <label style={{ ...botonSubir, cursor: VERSION_2 && !isRunning ? 'pointer' : 'not-allowed' }}>
+              <input type="file" accept=".xlsx,.xls,.csv" disabled={!VERSION_2 || isRunning} onChange={handleLog2fcUpload} style={{ display: 'none' }} />
+              <UploadCloud size={14} />
+              <span>{log2fcSubido ? `log2FC: ${log2fcSubido.nombre}` : 'Subir tabla de log2FC'}</span>
+            </label>
+            {log2fcSubido && VERSION_2 && (
+              <button disabled={isRunning} onClick={() => setLog2fcSubido(null)} style={{ ...botonSubir, color: 'var(--c-fda4af)' }} title="Quitar la tabla de log2FC">
+                <X size={14} />
+              </button>
+            )}
+            <span style={{ fontSize: '11px', color: 'var(--c-64748b)', flex: '1 1 260px' }}>
+              {VERSION_2
+                ? 'La célula y la tabla valen solo para la ruta que ejecutes. Sin tabla, se usa la del estudio.'
+                : `Congelado hasta la versión 2: se usa ${estudio.celula} y la tabla de log2FC del estudio.`}
+            </span>
           </div>
 
           {/* PROGRESO: rueda, barra con el porcentaje (estimado dentro de cada fase) y contador de tiempo; debajo, las tres fases */}
@@ -1013,8 +1083,8 @@ export default function App() {
               </div>
 
               <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)' }}>
-                Un gen empuja hacia <strong>activada</strong> si activa el proceso y está sobreexpresado en NK, o si lo inhibe y está infraexpresado; hacia <strong>inhibida</strong> en los otros dos casos.
-                El <strong>peso</strong> de cada artículo es la confianza del LLM, por 0,5 si el estudio no es en humano y otro 0,5 si no es en células inmunes, y por 1,5 si es el artículo que cita la anotación de Gene Ontology del gen; un gen con un peso total menor que 1 (la raya blanca de la barra) tiene evidencia débil.
+                Un gen empuja hacia <strong>activada</strong> si activa el proceso y está sobreexpresado en {estudio.celula}, o si lo inhibe y está infraexpresado; hacia <strong>inhibida</strong> en los otros dos casos.
+                El <strong>peso</strong> de cada artículo es la confianza del LLM, por 0,5 si el estudio no es en humano y otro 0,5 si no es en {celulasQuePesanEntero(estudio)}, y por 1,5 si es el artículo que cita la anotación de Gene Ontology del gen; un gen con un peso total menor que 0,7 (la raya blanca de la barra) tiene evidencia débil: un solo artículo en ratón, en otro tipo de célula o con poca confianza.
                 Pulsa un gen para ver sus artículos y el cálculo. En la última columna, <strong>Tu criterio</strong>, una persona experta puede
                 decir que un gen activa, inhibe o no cambia el proceso: el resultado se recalcula al momento y el cambio pasa a los Excels.
               </div>
@@ -1025,7 +1095,7 @@ export default function App() {
                     <tr style={{ borderBottom: '1px solid var(--c-1e293b)', color: 'var(--c-94a3b8)' }}>
                       <th style={{ padding: '9px', width: '20px' }}></th>
                       <th style={{ padding: '9px' }}>Gen</th>
-                      <th style={{ padding: '9px' }}>En NK</th>
+                      <th style={{ padding: '9px' }}>En {estudio.celula}</th>
                       <th style={{ padding: '9px' }}>Qué hace en el proceso</th>
                       <th style={{ padding: '9px' }}>Efecto en la ruta</th>
                       <th style={{ padding: '9px' }}>Fuente</th>
@@ -1126,7 +1196,7 @@ export default function App() {
                                           {a.Votos.map((v, i) => (
                                             <li key={i}>
                                               {v.Proceso}: <strong style={{ color: v.Signo === '+1' ? 'var(--c-2dd4bf)' : v.Signo === '-1' ? 'var(--c-fb7185)' : 'var(--c-fbbf24)' }}>{(SIGNO_TEXTO[v.Signo] || v.Signo).toLowerCase()}</strong>
-                                              {['+1', '-1', 'neutro'].includes(v.Signo) && <>, peso {calculoPeso(v)}</>}
+                                              {['+1', '-1', 'neutro'].includes(v.Signo) && <>, peso {calculoPeso(v, estudio)}</>}
                                               {v.Cuenta && a.Votos.length > 1 && <strong style={{ color: 'var(--c-e2e8f0)' }}> ← es la que cuenta</strong>}
                                             </li>
                                           ))}
@@ -1140,7 +1210,7 @@ export default function App() {
                                 {g.Origen === 'LLM' && (
                                   <div style={{ fontSize: '12px', color: 'var(--c-cbd5e1)' }}>
                                     Peso total: {coma(Number(g.W_pos || 0))} a favor de que activa y {coma(Number(g.W_neg || 0))} a favor de que inhibe.
-                                    {Math.max(Number(g.W_pos || 0), Number(g.W_neg || 0)) < MIN_PESO_EVIDENCIA && ' No llega a 1: la evidencia es débil, pero el signo cuenta igual en el NPS.'}
+                                    {Math.max(Number(g.W_pos || 0), Number(g.W_neg || 0)) < MIN_PESO_EVIDENCIA && ' No llega a 0,7: la evidencia es débil, pero el signo cuenta igual en el NPS.'}
                                   </div>
                                 )}
                               </td>
@@ -1191,5 +1261,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </EstudioContexto.Provider>
   );
 }

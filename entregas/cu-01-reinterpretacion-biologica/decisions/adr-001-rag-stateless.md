@@ -28,7 +28,7 @@ Aceptamos los compromisos asociados como trade-offs asumibles frente a la agilid
 * *rate limits* y límites diarios en los planes gratuitos;
 * necesidad de un esquema de salida JSON estricto y de comprobaciones automáticas de la respuesta. La temperatura es 0 cuando el proveedor lo admite (Gemini la ignora). El modelo siempre da un veredicto con su confianza, y el código decide `UNKNOWN` cuando la cita no se verifica o la confianza no llega al umbral.
 
-El control de alucinaciones de la salida del LLM (esquema de signo, estado y motivos, verificación automática de la cita, umbral de confianza y contraste con Gene Ontology y entre dos modelos) se detalla en el [ADR-003](adr-003-control-alucinaciones-unknown.md).
+El control de alucinaciones de la salida del LLM (esquema de signo, estado y motivos, verificación automática de la cita, umbral de confianza, contraste con Gene Ontology y un segundo modelo como respaldo) se detalla en el [ADR-003](adr-003-control-alucinaciones-unknown.md).
 
 ## Alternativas
 Se evaluó en profundidad la siguiente alternativa principal:
@@ -56,8 +56,8 @@ Durante el avance del proyecto el equipo descartó también dos piezas, porque n
   * [ADR-002](adr-002-europe-pmc-api.md) (fuentes de evidencia), [ADR-003](adr-003-control-alucinaciones-unknown.md) (control de alucinaciones), [ADR-004](adr-004-persistencia-ficheros-locales.md) (persistencia en ficheros locales) y [ADR-005](adr-005-eleccion-modelo-coste-cero.md) (elección de los modelos).
 * **APIs y modelos:**
   * Documentación de la API REST de Europe PMC: [https://europepmc.org/RestfulWebService](https://europepmc.org/RestfulWebService)
-  * Gemini API: [https://ai.google.dev/gemini-api/docs](https://ai.google.dev/gemini-api/docs)
-  * Groq, modelos y salidas estructuradas: [https://console.groq.com/docs](https://console.groq.com/docs)
+  * Gemini API, compatibilidad con la API de OpenAI (el conector único de `cliente.py`): [https://aistudio.google.com/docs/openai](https://aistudio.google.com/docs/openai); salidas estructuradas: [https://aistudio.google.com/docs/structured-output](https://aistudio.google.com/docs/structured-output)
+  * Groq, compatibilidad con la API de OpenAI: [https://console.groq.com/docs/openai](https://console.groq.com/docs/openai); salidas estructuradas: [https://console.groq.com/docs/structured-outputs](https://console.groq.com/docs/structured-outputs)
   * Modelo `BioLinkBERT`: Yasunaga et al., *LinkBERT: Pre-training Language Models with Document Links* ([Hugging Face Model Hub](https://huggingface.co/michiyasunaga/BioLinkBERT-base)).
 * **Patrones arquitectónicos:**
   * YAGNI (*You Aren't Gonna Need It*) y diseño de pipelines RAG sin infraestructura de datos.

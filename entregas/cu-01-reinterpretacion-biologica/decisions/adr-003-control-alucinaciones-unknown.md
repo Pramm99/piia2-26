@@ -1,5 +1,5 @@
 ---
-description: Control de alucinaciones mediante un esquema de salida con signo, estado y motivos, reglas automáticas de verificación y contraste con Gene Ontology y entre dos modelos.
+description: Control de alucinaciones mediante un esquema de salida con signo, estado y motivos, reglas automáticas de verificación, contraste con Gene Ontology y un segundo modelo que solo responde si falla el principal.
 state: Aceptado (validación implementada el 2026-11-08; contraste entre modelos y con GO, el 2026-11-10; veredicto obligado con UNKNOWN decidido por el código, el 2026-11-10; sin confianza mínima para `coincide_polaridad_GO` y umbral sobre `confianza_modelo`, el 2026-11-11; el secundario solo como respaldo, el 2026-11-12)
 ---
 
@@ -49,7 +49,7 @@ El LLM **no puede abstenerse**: para cada pregunta devuelve siempre un veredicto
 
 `neutro` significa que el abstract muestra que el gen **no cambia** el proceso («no afectó», «fue prescindible»). Es el mismo valor que la Fase 1 da a las inmunoglobulinas y cuenta como respuesta resuelta: entra en la cobertura de la ruta, pero no en el NPS, que promedia solo los pares con signo ±1, y se informa como `Fraccion_neutros` (spec de scoring). Un abstract que no trata el efecto del gen no es neutro: el modelo da una confianza baja y el código lo deja en `UNKNOWN`. **El prompt no menciona ningún umbral** (decisión del 2026-11-10): decirle al modelo dónde se corta sería una fuga de información que predispone su confianza. El umbral lo fija el código según la calidad medida en el benchmark. Como el registro guarda la respuesta cruda, cambiar el umbral solo exige volver a validar, sin llamar de nuevo a los modelos.
 
-`UNKNOWN` queda reservado para los casos **sin evidencia utilizable**, o sin la confianza suficiente para darla por buena. Cuando hay evidencia pero otra fuente la contradice (Gene Ontology o el modelo secundario), se conserva el signo y el caso se marca para revisión experta.
+`UNKNOWN` queda reservado para los casos **sin evidencia utilizable**, o sin la confianza suficiente para darla por buena. Cuando hay evidencia pero otra fuente la contradice (Gene Ontology o, solo con `--contraste`, el modelo secundario), se conserva el signo y el caso se marca para revisión experta.
 
 El control se organiza en tres capas:
 
@@ -103,7 +103,7 @@ El sistema no da el `+1` que un modelo complaciente habría dado. Como el veredi
 2. **El LLM no sabe cuándo se equivoca:** pedirle que diga `UNKNOWN` si duda solo cubre los casos en que detecta su propia duda. Los errores peligrosos son los que comete con seguridad. Ejemplo real del dataset: en el PMID 10652336 el efecto sobre CD25/CD69 lo produce el ligando K12-Fc, no CD7; un modelo complaciente responde `+1` sin dudar. Por eso hacen falta comprobaciones externas al modelo.
 3. **El corte lo decide el código, no el modelo:** el modelo siempre informa de lo que cree y de cuánto lo cree, y el código decide qué se acepta. El umbral se ajusta con el benchmark y se puede cambiar sin volver a llamar a los modelos; si el modelo pudiera abstenerse, el corte quedaría dentro del juicio de cada modelo.
 4. **Los motivos hacen el sistema auditable:** un `UNKNOWN` sin motivo no indica si falla la recuperación, el modelo o la propia evidencia.
-5. **Las discrepancias son información, no ruido:** la polaridad de GO es curada por expertos y el segundo modelo es independiente del primero. Convertir sus desacuerdos en `UNKNOWN` descartaría justo los casos que más interesa que revise el experto. Cuando discrepan los dos modelos, se conserva el signo del principal, se registran ambas respuestas y el caso queda marcado para que el experto lo resuelva con toda la información.
+5. **Las discrepancias son información, no ruido:** la polaridad de GO es curada por expertos. Convertir sus desacuerdos con el modelo en `UNKNOWN` descartaría justo los casos que más interesa que revise el experto. Lo mismo vale, en los experimentos con `--contraste`, para la discrepancia entre los dos modelos: se conserva el signo del principal, se registran ambas respuestas y el caso queda marcado para que el experto lo resuelva con toda la información.
 6. **La conclusión es del experto:** el sistema extrae y verifica evidencia; los casos `revisar` se entregan al profesional biomédico con las citas y los motivos.
 
 **Validación:** sobre el *gold set* se miden la **precisión de las respuestas dadas** (cuando el sistema da `+1`, `-1` o `neutro`, cuántas acierta), la **cobertura** (porcentaje de casos en que el sistema no da `UNKNOWN`, incluidos los que quedan en `revisar`) y el **recall de `UNKNOWN`** (cuántos casos no concluyentes según el experto detecta el sistema), además de la calibración de `confianza_modelo` y `confianza_final` (spec del benchmark). Medición provisional del 2026-11-10 sobre el *gold set* (100 casos: 65 de genes *up* y 35 de genes *down*), con umbral 80:
@@ -115,7 +115,7 @@ El sistema no da el `+1` que un modelo complaciente habría dado. Como el veredi
 
 Las etiquetas son de anotadores Claude a ciegas (el equipo decidió quedarse con ellas el 2026-11-11), así que el acierto medido puede estar inflado frente al de un experto humano.
 
-Aceptamos los compromisos asociados: duplicar las llamadas (dos modelos) alarga la ejecución en los planes gratuitos; el filtro previo puede descartar abstracts que nombran el gen de forma no recogida en los alias (un error en la dirección segura, que se medirá en el benchmark); y la cobertura bajará frente a un sistema que siempre responde.
+Aceptamos los compromisos asociados: sin contraste entre modelos, un error del principal con confianza alta solo lo detecta GO, cuando hay `Polaridad_GO`, o el experto; el filtro previo puede descartar abstracts que nombran el gen de forma no recogida en los alias (un error en la dirección segura, que se medirá en el benchmark); y la cobertura bajará frente a un sistema que siempre responde.
 
 **Sin confianza mínima para `coincide_polaridad_GO`** (decidido por el equipo el 2026-11-11): si el veredicto coincide con GO y tiene una cita verificada, se acepta con cualquier confianza. En el benchmark, esta regla acepta 5 signos de Gemini por debajo del umbral y acierta 3 (los 2 errores tenían confianza 0 y 30 y la etiqueta era `UNKNOWN`); en gpt-oss acepta 3 y acierta 1.
 
@@ -138,10 +138,10 @@ Aceptamos los compromisos asociados: duplicar las llamadas (dos modelos) alarga 
   * *Motivo de descarte:* una cita que no está en el abstract es justo la señal de alucinación que se quiere bloquear; el equipo decidió tratarla como falta de evidencia.
 * **Convertir en `UNKNOWN` cualquier discrepancia (con GO o entre modelos):**
   * *Motivo de descarte:* se perderían los casos con evidencia en conflicto, que son los más valiosos para la revisión experta.
-* **Signo `CONTRADICCION` sin preferencia por ningún modelo cuando los dos discrepan:**
+* **Contrastar los dos modelos en todas las preguntas de producción:**
+  * *Motivo de descarte:* en el contraste parcial del 2026-11-12 (299 preguntas), gpt-oss contradijo a Gemini en 1 de 109 signos, pero se abstuvo en el 37 %, así que mandaría a revisión sobre todo signos que Gemini da con confianza suficiente. Además duplicaría las llamadas y, con los 200 K tokens/día de Groq, alargaría la ejecución completa a semanas (ADR-005). Los modelos se comparan en el benchmark, y el contraste queda como opción para experimentos (`--contraste`).
+* **Signo `CONTRADICCION` sin preferencia por ningún modelo cuando los dos discrepan (con `--contraste`):**
   * *Motivo de descarte:* deja sin signo casos que sí tienen evidencia. El equipo prefirió conservar el signo del modelo principal, guardar las dos respuestas y marcar el caso como `revisar`, de modo que la discrepancia queda igualmente visible para el experto.
-* **Comparar modelos solo en el benchmark:**
-  * *Motivo de descarte:* el equipo prefirió el contraste en todos los casos; con dos planes gratuitos es viable a coste cero, a cambio de más días de ejecución.
 * **Dar siempre `+1`/`-1` como resultado final (sin `UNKNOWN`):**
   * *Motivo de descarte:* obligaría a dar por bueno un signo cuando el abstract no lo sostiene. El prompt obliga al modelo a elegir, pero el resultado final puede ser `UNKNOWN`, porque lo decide el código.
 
@@ -158,7 +158,7 @@ Aceptamos los compromisos asociados: duplicar las llamadas (dos modelos) alarga 
   * `codigo/fase1_ingesta/polaridad.py`: cierre `sin_evidencia` de los pares sin abstract.
 * **Salidas estructuradas:**
   * Groq: [https://console.groq.com/docs/structured-outputs](https://console.groq.com/docs/structured-outputs)
-  * Gemini API: [https://ai.google.dev/gemini-api/docs/structured-output](https://ai.google.dev/gemini-api/docs/structured-output)
+  * Gemini API: [https://aistudio.google.com/docs/structured-output](https://aistudio.google.com/docs/structured-output)
 * **Literatura:**
   * Xiong et al. (2024), *Can LLMs Express Their Uncertainty? An Empirical Evaluation of Confidence Elicitation in LLMs*, ICLR 2024 (sobreconfianza de la confianza verbalizada).
   * Geifman & El-Yaniv (2017), *Selective Classification for Deep Neural Networks*, NeurIPS 2017 (compromiso entre cobertura y precisión al abstenerse).
