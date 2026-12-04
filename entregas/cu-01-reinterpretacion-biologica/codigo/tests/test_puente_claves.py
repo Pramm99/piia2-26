@@ -21,7 +21,7 @@ def puente(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("# comentario\nNCBI_EMAIL=a@b.c\nGEMINI_API_KEY=\nGROQ_API_KEY=\n", encoding="utf-8")
     monkeypatch.setattr(cliente, "FICHERO_ENV", env)
-    for var in ("GEMINI_API_KEY", "GROQ_API_KEY", "NCBI_API_KEY", "NCBI_EMAIL"):
+    for var in ("GEMINI_API_KEY", "GROQ_API_KEY", "NCBI_API_KEY", "NCBI_EMAIL", "DIAS_CACHE"):
         monkeypatch.delenv(var, raising=False)
     mod = importlib.import_module("fase4_frontend.api_puente")
     return mod, env
@@ -180,3 +180,40 @@ def test_aviso_de_la_fase2(puente, tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "ejecutar_fase2", lambda *a, **k: (preguntas, pd.DataFrame(), resumen, {}))
     _, llm = mod._fase2(tmp_path, tmp_path / "fase1.xlsx")
     assert llm["pendientes"] == 1 and llm["agotados"] == {"gemini": "cupo", "groq": "cupo"}
+
+
+def test_dias_de_cache(puente, monkeypatch):
+    """Días de caducidad de las cachés de artículos (specs/caducidad-caches.md): 60 por defecto, de 1 a 365."""
+    mod, env = puente
+    import config as f1_config
+    leer = f1_config._leer_env
+    monkeypatch.setattr(f1_config, "_leer_env", lambda ruta=None: leer(str(env)))
+    assert mod.estado_cache() == {"dias": 60, "defecto": 60, "min": 1, "max": 365, "de_entorno": False}
+    estado = mod.cambiar_claves({"proveedor": "cache", "accion": "guardar", "dias": 90})
+    assert mod.estado_cache()["dias"] == 90 and _leer(env)["DIAS_CACHE"] == "90"
+    assert f1_config.dias_cache() == 90  # la Fase 1 lo lee en el momento, sin reiniciar el puente
+    assert _leer(env)["NCBI_EMAIL"] == "a@b.c" and isinstance(estado, list)
+    antes = env.read_text(encoding="utf-8")
+    for malo in (0, 366, "abc", None, 12.5, True):
+        with pytest.raises(ValueError, match="entre 1 y 365"):
+            mod.cambiar_cache({"accion": "guardar", "dias": malo})
+    with pytest.raises(ValueError, match="Acción no válida"):
+        mod.cambiar_cache({"accion": "borrar", "dias": 30})
+    assert env.read_text(encoding="utf-8") == antes
+    monkeypatch.setenv("DIAS_CACHE", "10")
+    assert mod.estado_cache()["de_entorno"] is True and mod.estado_cache()["dias"] == 10
+    with pytest.raises(ValueError, match="variables de entorno del sistema"):
+        mod.cambiar_cache({"accion": "guardar", "dias": 30})
+
+
+def test_get_claves_devuelve_los_dias(puente):
+    mod, _ = puente
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), mod.ManejadorPuente)
+    hilo = threading.Thread(target=servidor.serve_forever, daemon=True)
+    hilo.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{servidor.server_address[1]}/claves") as r:
+            datos = json.loads(r.read())
+        assert datos["cache"]["dias"] == 60
+    finally:
+        servidor.shutdown()

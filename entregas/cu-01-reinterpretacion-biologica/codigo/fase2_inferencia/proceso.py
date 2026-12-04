@@ -14,6 +14,7 @@ traslada el efecto a la ruta del Excel:
     con signo multiplican, y regulates sin signo, una regulación por encima de un part_of (deprecado
     en RO) o caminos con signos opuestos lo rompen. Reutiliza grafo_go.descendientes de la Fase 1.
 """
+import os
 from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 
@@ -25,21 +26,35 @@ SIGNO_REGULA = {"positively_regulates": 1, "negatively_regulates": -1,
 SIGNO_ESTADO = {"N": 1, "+": 1, "P": 1, "-": -1}
 
 
+def _version_obo() -> tuple:
+    """(ruta, fecha de modificación) del OBO: si la Fase 1 lo renueva (specs/caducidad-caches.md), cambia y la
+    ontología se vuelve a cargar sin reiniciar el puente."""
+    return OBO_FILE, os.path.getmtime(OBO_FILE)
+
+
 @lru_cache(maxsize=1)
-def _ontologia():
-    """(hijos, nombres, regula, por_nombre) del OBO de la Fase 1; se carga una vez."""
-    hijos, _ = cargar_go(OBO_FILE)
-    nombres = cargar_nombres(OBO_FILE)
+def _ontologia_de(version: tuple):
+    """(hijos, nombres, regula, por_nombre) de una versión del OBO de la Fase 1; se carga una vez por versión."""
+    obo = version[0]
+    hijos, _ = cargar_go(obo)
+    nombres = cargar_nombres(obo)
     regula: Dict[str, Tuple[str, Optional[int]]] = {}
     for objetivo, hs in sorted(hijos.items()):
         for termino, rel in sorted(hs):
             if rel in SIGNO_REGULA:
                 regula.setdefault(termino, (objetivo, SIGNO_REGULA[rel]))
     por_nombre: Dict[str, List[str]] = {}
-    for go_id, frases in cargar_sinonimos(OBO_FILE).items():
+    for go_id, frases in cargar_sinonimos(obo).items():
         for f in frases:
             por_nombre.setdefault(f.casefold(), []).append(go_id)
     return hijos, nombres, regula, por_nombre
+
+
+def _ontologia():
+    return _ontologia_de(_version_obo())
+
+
+_ontologia.cache_clear = _ontologia_de.cache_clear
 
 
 def nombre(go_id: str) -> str:
@@ -60,8 +75,15 @@ def nucleo_y_polaridad(go_id: str) -> Tuple[str, Optional[int]]:
 
 
 @lru_cache(maxsize=4096)
+def _desc_de(nucleo_r: str, version: tuple):
+    return descendientes(nucleo_r, _ontologia_de(version)[0])
+
+
 def _desc(nucleo_r: str):
-    return descendientes(nucleo_r, _ontologia()[0])
+    return _desc_de(nucleo_r, _version_obo())
+
+
+_desc.cache_clear = _desc_de.cache_clear
 
 
 def signo_camino(nucleo_t: str, nucleo_r: str) -> Optional[int]:

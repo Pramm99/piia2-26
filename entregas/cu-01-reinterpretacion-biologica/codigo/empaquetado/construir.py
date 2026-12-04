@@ -9,8 +9,9 @@ Deja en empaquetado/salida/ (no se versiona):
 Pasos: interfaz (npm run build) → lanzador con PyInstaller → código y datos al lado → desinstalador → app.zip →
 instalador. Necesita Node.js y, en el mismo Python que tiene requirements.txt, `pip install pyinstaller`.
 
-Lleva las cachés de la Fase 1 y el registro de respuestas del LLM de codigo/data, para que las rutas ya analizadas
-salgan al momento y sin clave; nunca codigo/.env, y se para si encuentra algo con forma de clave en lo que va a
+No lleva cachés de datos (artículos, abstracts, GO...): la primera ejecución los descarga actualizados y caducan a
+los DIAS_CACHE días (specs/caducidad-caches.md). Solo lleva el registro de respuestas del LLM de codigo/data, para
+no volver a pagar las preguntas ya respondidas; nunca codigo/.env, y se para si encuentra algo con forma de clave en lo que va a
 empaquetar. Los Excels de rutas y la tabla de log2FC son los de codigo/estudio.json, que va con el programa (#51).
 La tabla de log2FC de CIMUS no es pública: con --sin-datos-cimus no la lleva (y la interfaz no da el NPS pesado por
 log2FC).
@@ -36,9 +37,8 @@ INSTALADOR = f"Instalar {NOMBRE}"
 
 # Lo que necesitan las fases para ejecutar una ruta (el resto de codigo/ son pruebas, evaluación o salidas)
 CODIGO_FUENTE = ["fase1_ingesta", "fase2_inferencia", "fase3_scoring"]
-DATOS = ["go-basic.obo", "goa_human.gaf.gz", "hgnc_inmunoglobulinas.json", "uniprot_inmunoglobulinas.json",
-         "respuestas_llm.jsonl", "cache_abstracts.json", "cache_epmc_busquedas.json", "cache_gene2pubmed.json",
-         "cache_mygene.json", "cache_nombres_proteina.json", "cache_uniprot.json", "cache_cell_ontology.json"]
+# Solo el registro de respuestas del LLM: las cachés de datos se descargan actualizadas en la primera ejecución
+DATOS = ["respuestas_llm.jsonl"]
 # Los ficheros del estudio, relativos a codigo/ (la misma ruta dentro del programa)
 _ESTUDIO = leer_estudio(FICHERO_ESTUDIO)
 EXCELS_RUTAS = [_ESTUDIO.excel_activadas.relative_to(CODIGO), _ESTUDIO.excel_suprimidas.relative_to(CODIGO)]
@@ -84,12 +84,17 @@ def copiar_codigo(destino: Path, con_log2fc: bool):
             shutil.copy2(CODIGO / nombre, destino / nombre)
         elif nombre != LOG2FC:
             sys.exit(f"Falta {nombre}")
-    (destino / "data").mkdir()
+    copiar_datos(CODIGO / "data", destino / "data")
+
+
+def copiar_datos(origen: Path, destino: Path):
+    """Solo el registro del LLM; el resto de codigo/data lo crea el programa cuando hace falta."""
+    destino.mkdir(parents=True)
     for nombre in DATOS:
-        if (CODIGO / "data" / nombre).exists():
-            shutil.copy2(CODIGO / "data" / nombre, destino / "data")
+        if (origen / nombre).exists():
+            shutil.copy2(origen / nombre, destino)
         else:
-            print(f"  (sin data/{nombre}: el programa lo descargará o lo creará cuando haga falta)")
+            print(f"  (sin data/{nombre}: el programa lo creará cuando haga falta)")
 
 
 def sin_claves(carpeta: Path):

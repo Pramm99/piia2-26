@@ -55,14 +55,17 @@ sys.path.insert(0, str(CODIGO_DIR / "fase1_ingesta"))  # la Fase 1 usa imports p
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
+import config as f1_config  # noqa: E402
 import cruce_gaf  # noqa: E402
 import entrada_excel  # noqa: E402
+import red as f1_red  # noqa: E402
 import main as f1_main  # noqa: E402
 import salida as f1_salida  # noqa: E402
 from estudio import CELULAS_DISPONIBLES, Estudio, con_celula  # noqa: E402
 from fase2_inferencia.__main__ import PRINCIPAL, SECUNDARIO  # noqa: E402
 from fase2_inferencia.cliente import MODELOS, ClienteOpenAICompatible, claves, guardar_claves  # noqa: E402
 from fase2_inferencia.cliente import _leer_env as leer_env  # noqa: E402
+from fase2_inferencia import ejecucion as f2_ejecucion  # noqa: E402
 from fase2_inferencia.esquema import ESTADO_PENDIENTE  # noqa: E402
 from fase2_inferencia.limpieza import normalizar_pmid as limpiar  # noqa: E402
 from fase2_inferencia.pipeline import ejecutar_fase2  # noqa: E402
@@ -132,6 +135,9 @@ def cambiar_claves(datos: dict) -> list:
     proveedor = str(datos.get("proveedor", "")).strip()
     if proveedor == "ncbi":
         cambiar_ncbi(datos)
+        return estado_claves()
+    if proveedor == "cache":
+        cambiar_cache(datos)
         return estado_claves()
     if proveedor not in _proveedores():
         raise ValueError(f"Proveedor no válido: {proveedor!r}")
@@ -204,6 +210,30 @@ def cambiar_ncbi(datos: dict) -> dict:
     return estado_ncbi()
 
 
+def estado_cache() -> dict:
+    """Días que valen las búsquedas de artículos y los ficheros de GO antes de volver a descargarse
+    (specs/caducidad-caches.md)."""
+    return {"dias": f1_config.dias_validos(_valor_env("DIAS_CACHE")) or f1_config.DIAS_CACHE_DEFECTO,
+            "defecto": f1_config.DIAS_CACHE_DEFECTO, "min": f1_config.DIAS_CACHE_MIN,
+            "max": f1_config.DIAS_CACHE_MAX, "de_entorno": bool(os.environ.get("DIAS_CACHE"))}
+
+
+def cambiar_cache(datos: dict) -> dict:
+    """{"accion": "guardar", "dias": n}. Cambiarlo es responsabilidad de quien usa el programa: la interfaz se lo
+    avisa. ValueError si no se puede."""
+    if datos.get("accion") != "guardar":
+        raise ValueError(f"Acción no válida: {datos.get('accion')!r}")
+    dias = f1_config.dias_validos(datos.get("dias"))
+    if dias is None:
+        raise ValueError(f"Pon un número de días entre {f1_config.DIAS_CACHE_MIN} y {f1_config.DIAS_CACHE_MAX}.")
+    if os.environ.get("DIAS_CACHE"):
+        raise ValueError("DIAS_CACHE está en las variables de entorno del sistema, que mandan sobre codigo/.env: "
+                         "quítala de ahí para cambiarla desde aquí.")
+    with _cerrojo_claves:
+        guardar_claves("DIAS_CACHE", [str(dias)])
+    return estado_cache()
+
+
 def _fase1(carpeta: Path, ruta: dict) -> Path:
     """Fase 1 con los dos Excels de CIMUS reducidos a la ruta. Se redirigen las rutas de entrada y salida
     igual que en las pruebas (tests/test_fase1_e2e.py), sin tocar fase1_ingesta/."""
@@ -246,6 +276,32 @@ def _fase2(carpeta: Path, excel_f1: Path) -> Tuple[Path, dict]:
     return salida_f2, {"llamadas": resumen.llamadas, "reutilizadas": resumen.reutilizadas,
                        "pendientes": sin_respuesta, "tokens": tokens,
                        "agotados": {MODELOS[n].proveedor: m for n, m in resumen.motivos.items()}}
+
+
+# Por qué dejó de responder cada proveedor (los motivos de _fase2), en palabras de quien usa el programa
+NOMBRES_LLM = {"gemini": "Gemini", "groq": "Groq"}
+MOTIVOS_LLM = {"cupo": "sin cupo diario en todas sus claves", "clave": "su clave no es válida",
+               "sin_clave": "no tiene ninguna clave", "fallo": "no responde (servicio o red caídos)"}
+
+
+def mensaje_sin_llm(llm: dict) -> str:
+    """Aviso de una ruta a la que le faltan respuestas del LLM: termina igualmente, con lo que sí se pudo decidir."""
+    n, agotados = llm["pendientes"], llm.get("agotados") or {}
+    preguntas = "1 pregunta se quedó" if n == 1 else f"{n} preguntas se quedaron"
+    motivos = [agotados.get(p) for p in NOMBRES_LLM]
+    if all(m == "sin_clave" for m in motivos):
+        causa = (" porque no hay ninguna clave de Gemini ni de Groq. Añade una (son gratis) en ⚙ → token-api y vuelve "
+                 "a ejecutar la ruta.")
+    elif all(m in ("cupo", "sin_clave") for m in motivos):
+        causa = (" porque se ha acabado el límite diario de llamadas de tus claves. Añade la clave de otra cuenta en "
+                 "⚙ → token-api o espera al día siguiente, y vuelve a ejecutar la ruta.")
+    else:
+        detalle = "; ".join(f"{NOMBRES_LLM.get(p, p)}: {MOTIVOS_LLM.get(m, m)}" for p, m in agotados.items())
+        causa = (f" ({detalle})." if detalle else ".") + " Revisa las claves en ⚙ → token-api o vuelve a intentarlo más tarde."
+    return (f"La ruta no se ejecutó del todo correctamente: no se pudo acceder al modelo de lenguaje y {preguntas} "
+            f"sin respuesta{causa} Abajo está el resultado con lo que sí se pudo decidir; los genes a los que les "
+            f"falta la respuesta lo indican. Lo ya respondido queda guardado: al repetirla solo se pregunta lo que "
+            f"falta.")
 
 
 ESTUDIO_BASE = f3_config.ESTUDIO  # el de codigo/estudio.json
@@ -440,22 +496,55 @@ def detalle(excel_f1: Path, excel_f2: Path, pares: pd.DataFrame, go_id: str):
     return genes, resumen
 
 
+SEGUNDOS_POR_LLAMADA_LLM = 8  # lo medido con Gemini el 2026-12-04 (18 llamadas en 141 s), antes de tener ritmo propio
+
+
+def _avance_descarga(etapa: str, hechos: int, total: int, segundos: float):
+    """Avance de una tarea larga (descargas de la Fase 1, llamadas al LLM de la Fase 2) en _estado, con lo que falta
+    al ritmo de hasta ahora: la interfaz lo enseña como estimación del tiempo."""
+    if hechos:
+        quedan = round(segundos * (total - hechos) / hechos)
+    else:
+        quedan = total * SEGUNDOS_POR_LLAMADA_LLM if etapa == "LLM" else None
+    _actualizar(descarga={"etapa": etapa, "hechos": hechos, "total": total, "quedan_s": quedan})
+
+
+def _etapa_fase1(nombre: str):
+    _actualizar(fase1_final=nombre == "abstracts_finales")
+
+
+def _sin_descarga():
+    with _cerrojo:
+        _estado.pop("descarga", None)
+        _estado.pop("fase1_final", None)
+
+
 def ejecutar_ruta(ruta: dict):
     """Fases 1 -> 2 -> 3 para una ruta; el progreso y el resultado quedan en _estado."""
     carpeta = DIR_SALIDAS / ruta["GO_ID"].replace(":", "_")
     carpeta.mkdir(parents=True, exist_ok=True)
     tiempos = {}
+    f1_red.al_avanzar, f1_red.al_etapa = _avance_descarga, _etapa_fase1
     try:
         e = preparar_estudio(carpeta, ruta.get("Celula", ""), ruta.get("Log2FC"))
         with _con_estudio(e):
             t0 = time.time()
             _actualizar(fase=1)
-            excel_f1 = _fase1(carpeta, ruta)
+            try:
+                excel_f1 = _fase1(carpeta, ruta)
+            finally:
+                f1_red.al_avanzar = f1_red.al_etapa = None
+                _sin_descarga()
             tiempos["fase1"] = round(time.time() - t0)
 
             t0 = time.time()
             _actualizar(fase=2)
-            excel_f2, llm = _fase2(carpeta, excel_f1)
+            f2_ejecucion.al_avanzar = _avance_descarga
+            try:
+                excel_f2, llm = _fase2(carpeta, excel_f1)
+            finally:
+                f2_ejecucion.al_avanzar = None
+                _sin_descarga()
             tiempos["fase2"] = round(time.time() - t0)
 
             t0 = time.time()
@@ -470,6 +559,7 @@ def ejecutar_ruta(ruta: dict):
             "genes": genes,
             "resumen": resumen,
             "llm": llm,
+            "aviso_llm": mensaje_sin_llm(llm) if llm["pendientes"] else None,
             "tiempos": tiempos,
             "carpeta": str(carpeta),
             "estudio": _estudio_json(e),
@@ -526,7 +616,8 @@ class ManejadorPuente(BaseHTTPRequestHandler):
             self._responder_json(403, {"ok": False, "error": "Las claves solo se gestionan desde la interfaz local."})
             return
         if not post:
-            self._responder_json(200, {"ok": True, "proveedores": estado_claves(), "ncbi": estado_ncbi()})
+            self._responder_json(200, {"ok": True, "proveedores": estado_claves(), "ncbi": estado_ncbi(),
+                                       "cache": estado_cache()})
             return
         try:
             datos = self._leer_json()
@@ -543,7 +634,7 @@ class ManejadorPuente(BaseHTTPRequestHandler):
         with _cerrojo:
             ejecutando = _estado.get("estado") == "ejecutando"
         self._responder_json(200, {"ok": True, "proveedores": proveedores, "ncbi": estado_ncbi(),
-                                   "ejecutando": ejecutando})
+                                   "cache": estado_cache(), "ejecutando": ejecutando})
 
     def do_GET(self):
         if self.path == "/claves":

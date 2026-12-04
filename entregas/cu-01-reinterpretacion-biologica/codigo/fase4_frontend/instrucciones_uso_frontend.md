@@ -10,8 +10,10 @@ va acumulando las rutas ejecutadas. No se pueden lanzar las fases por separado: 
 
 Para quien no use la terminal: **`Instalar PathwayPulse.exe`** instala el programa con un asistente, sin
 permisos de administrador, y deja un acceso directo en el escritorio y en el menú Inicio. No hace falta Python ni Node.
-Al abrirlo sale una pantalla de carga y luego la aplicación en su propia ventana; al cerrarla se apaga todo. Las claves
-se añaden en ⚙ → token-api, y se desinstala desde «Aplicaciones instaladas» de Windows. Como el instalador no está
+Al instalar descarga los datos de Gene Ontology (en torno a un minuto, con internet). Al abrirlo sale una pantalla de
+carga y luego la aplicación en su propia ventana; al cerrarla se apaga todo. Si no hay ninguna clave del LLM, un aviso
+lo dice al abrir: se añaden en ⚙ → token-api. La primera vez que se ejecuta una ruta descarga sus artículos (unos
+minutos); después sale en segundos. Se desinstala desde «Aplicaciones instaladas» de Windows. Como el instalador no está
 firmado, Windows puede avisar al abrirlo: «Más información» → «Ejecutar de todas formas».
 
 Para construirlo, desde `codigo/` (necesita Node.js y `pip install pyinstaller`):
@@ -21,7 +23,8 @@ python empaquetado/construir.py      # deja empaquetado/salida/Instalar PathwayP
 python empaquetado/iconos.py         # solo si cambia empaquetado/icono.svg (necesita Pillow)
 ```
 
-Lleva las cachés y el registro de respuestas del LLM, pero nunca `codigo/.env`. Incluye la tabla de log2FC de CIMUS,
+No lleva cachés de datos: la primera ruta las descarga actualizadas (unos 10 min, con internet). Solo lleva el
+registro de respuestas del LLM, para no volver a pagar las preguntas ya respondidas, y nunca `codigo/.env`. Incluye la tabla de log2FC de CIMUS,
 que no es pública: para repartirlo fuera del equipo, `--sin-datos-cimus`. Cómo está hecho y por qué: ADR-006.
 
 ## 1. Requisitos
@@ -59,21 +62,29 @@ npm run dev
 Se abre en `http://localhost:5173/`. Arriba aparece **● Motor Python conectado** cuando el puente responde. El botón
 **Fondo blanco / Fondo oscuro** de la cabecera cambia el tema, y el navegador lo recuerda para la próxima vez.
 
-**Claves.** La rueda ⚙ de arriba a la derecha abre un mini-menú; en **token-api** se pegan las claves de
+**Ajustes.** La rueda ⚙ de arriba a la derecha abre un mini-menú con dos opciones. En **token-api** se pegan las claves de
 **Gemini** (el modelo principal) y de **Groq** (el respaldo), varias de cada una si se tienen de varias cuentas:
 pega la clave en el campo de su proveedor y pulsa **Añadir**; la papelera la quita. Se usan en el orden de la lista:
 
 * si una clave de Gemini se queda sin su cupo diario, se pasa a la siguiente clave de Gemini;
 * si Gemini falla por otro motivo (clave no válida, servicio o red caídos) o se acaban todas sus claves, responde
   Groq, que también usa sus claves en orden;
-* si no queda ninguna clave con cupo, la ruta termina con las preguntas pendientes y un aviso: se ha acabado el
-  límite diario de llamadas al LLM, así que añade el token de otra cuenta (botón **Añadir token**) o espera al día
-  siguiente, y vuelve a ejecutar la ruta.
+* si no queda ninguna clave con cupo (o no hay ninguna), la ruta termina con lo que sí se pudo decidir y un aviso:
+  «La ruta no se ejecutó del todo correctamente: no se pudo acceder al modelo de lenguaje», con el motivo. Los genes
+  a los que les falta la respuesta dicen «Falta la respuesta del LLM» y el veredicto avisa de que puede cambiar.
+  Añade el token de otra cuenta (botón **Añadir token**) o espera al día siguiente, y vuelve a ejecutarla: lo ya
+  respondido no se repite.
 
 Debajo está **NCBI** (Fase 1, opcional): una clave y un correo; **Guardar** o **Cambiar** sustituye el que hubiera y
 la papelera lo quita. De NCBI (PubMed) se descargan los artículos y abstracts de cada gen; funciona sin clave, pero con
 ella va a 10 peticiones por segundo en vez de 3. El correo es el contacto que NCBI pide a quien usa su servicio. Cada
 apartado dice para qué sirve esa API y enlaza a la página donde se saca la clave gratis.
+
+La otra opción, **Caducidad de datos**, abre su propio panel: las búsquedas de artículos (Europe PMC, gene2pubmed y GeneRIF) y los
+ficheros de Gene Ontology se vuelven a descargar cuando tienen más de ese número de días (60 por defecto, de 1 a 365),
+por si han salido artículos nuevos. Cambiarlo es bajo tu responsabilidad: con más días pueden faltar artículos
+recientes; con menos, cada ruta tarda más (unos 10 min) y pide clave del LLM para los artículos nuevos. Las respuestas
+del LLM no caducan. Sin internet, una ruta que necesita descargar algo para con un aviso.
 
 Se guardan en `codigo/.env` y valen desde la siguiente ejecución; el panel solo enseña las primeras y últimas letras
 de cada clave.
@@ -91,7 +102,9 @@ de cada clave.
    que está en los dos Excels se ejecuta con todos sus genes.
 3. Pulsa **Ejecutar GO:…** y confirma. Mientras se ejecuta, una rueda de carga, la fase en curso, una barra con el
    porcentaje y un contador de tiempo muestran cómo va. El porcentaje es aproximado: el puente solo dice en qué fase
-   va, y la barra avanza dentro de cada fase hasta que pasa a la siguiente; el 100 % llega al terminar.
+   va, y la barra avanza dentro de cada fase hasta que pasa a la siguiente; el 100 % llega al terminar. Mientras
+   descarga artículos o pregunta al LLM, debajo sale cuánto falta de la fase y de lo que está haciendo, aproximado
+   («Fase 1: quedan al menos 3 min · Descargando abstracts: 120 de 425 · quedan unos 3 min»).
 4. Al terminar aparece el resultado, explicado en lenguaje llano:
    * arriba, el veredicto: si la ruta está activada, inhibida, mixta o sin evidencia suficiente, la escala del NPS
      con sus tres zonas, cuántos genes la sostienen (con evidencia directa de Gene Ontology o por artículos, y cuántos
@@ -129,15 +142,15 @@ de cada clave.
 * **Fase 1** con los Excels subidos reducidos a la ruta elegida.
 * **Fase 2** con Gemini como principal y gpt-oss solo como respaldo (ADR-005). Usa el registro de siempre
   (`codigo/data/respuestas_llm.jsonl`): lo que ya se preguntó no se vuelve a pedir. Si una clave se queda sin cupo, pasa a la
-  siguiente; si no queda ninguna, las preguntas quedan `pendiente` y la interfaz lo avisa: basta con añadir otra clave
-  o volver a ejecutar la ruta al día siguiente.
+  siguiente; si no queda ninguna, la ruta termina con un aviso («no se pudo acceder al modelo de lenguaje») y los
+  genes sin respuesta marcados: basta con añadir otra clave o volver a ejecutar la ruta al día siguiente.
 * **Claves** (`GET` y `POST /claves`): lista enmascaradas, añade y quita las claves de ⚙ → token-api en
-  `codigo/.env` (Gemini y Groq, y la clave y el correo de NCBI). Solo acepta peticiones desde la propia interfaz (localhost).
+  `codigo/.env` (Gemini y Groq, la clave y el correo de NCBI y los días de caducidad, `DIAS_CACHE`). Solo acepta peticiones desde la propia interfaz (localhost).
 * **Fase 3** con la tabla de log2FC de CIMUS si existe.
 * **«Tu criterio»** (`POST /criterio`): recalcula la Fase 3 de la ruta con los signos cambiados a mano, sin llamar al
   LLM, y escribe `fase3_scoring_criterio.xlsx` en su carpeta; `fase3_scoring.xlsx` sigue siendo el automático.
 
-Tarda unos segundos con las cachés y unos 2–3 minutos en frío (`docs/kpis.md`). Solo se ejecuta una ruta a la vez.
+Tarda unos segundos con las cachés y, en frío, de unos 10 a 20 minutos, según lo rápido que responda Europe PMC (`docs/kpis.md`). Solo se ejecuta una ruta a la vez.
 
 ## 5. Ficheros
 
@@ -146,8 +159,11 @@ Tarda unos segundos con las cachés y unos 2–3 minutos en frío (`docs/kpis.md
 | `api_puente.py` | Puente HTTP con las Fases 1 → 2 → 3 (`/salud`, `/ejecutar-ruta`, `/estado`), el recálculo de «Tu criterio» (`/criterio`), las claves del LLM (`/claves`) y, si existe `dist/` (`npm run build`), la interfaz compilada en `/`. |
 | `src/App.tsx` | Interfaz: Excels de rutas, elección y ejecución de la ruta, veredicto, tarjetas por fase, tabla de genes y «Tu criterio». |
 | `src/ExcelResultados.tsx` | Excel de resultados que acumula las rutas ejecutadas, con su vista previa. |
-| `src/TokenApi.tsx` | Rueda ⚙ de la cabecera y panel token-api para añadir y quitar las claves de Gemini y Groq, y la clave y el correo de NCBI, con lo que hace cada API. |
-| `src/Progreso.tsx` | Rueda de carga, barra con el porcentaje (estimado por fases) y contador de tiempo de la ejecución. |
+| `src/TokenApi.tsx` | Rueda ⚙ de la cabecera con dos paneles: token-api, para añadir y quitar las claves de Gemini y Groq y la clave y el correo de NCBI, con lo que hace cada API, y Caducidad de datos, con los días que valen los artículos descargados. |
+| `src/Progreso.tsx` | Rueda de carga, barra con el porcentaje (estimado por fases), contador de tiempo de la ejecución y lo que falta de la descarga en curso. |
+| `src/estimacion.ts` | Texto de lo que falta de una descarga larga, con el avance real que da el puente. |
+| `src/arranque.ts` | Al abrir: engancharse a una ruta en marcha y avisar si no hay claves. |
+| `src/faltaLLM.ts` | Ruta con respuestas del LLM que faltan: etiqueta del gen y aviso del veredicto. |
 | `src/comun.ts` | Utilidades compartidas: carga de SheetJS (desde el CDN, para leer y escribir Excel) y formatos. |
 | `src/index.css` | Paletas de colores del tema oscuro y del claro. |
 | `src/lectura.ts` | Lectura de la ruta con «Tu criterio», la misma cuenta que `fase3_scoring/nps.py` (sin React, para probarla). |

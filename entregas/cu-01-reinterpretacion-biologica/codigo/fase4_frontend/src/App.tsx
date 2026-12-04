@@ -17,7 +17,10 @@ import {
 } from 'lucide-react';
 import { colorLectura, formatoNPS, loadXLSX, mensaje, MOTIVO_AGOTADO, NOMBRE_PROVEEDOR } from './comun';
 import ExcelResultados from './ExcelResultados';
-import { MenuAjustes, PanelTokens } from './TokenApi';
+import { AvisoClaves, MenuAjustes, PanelCaducidad, PanelTokens } from './TokenApi';
+import { avisoDeError, faltanClavesLLM, mensajeEnganche, rutaEnMarcha, type RutaEnMarcha } from './arranque';
+import { lineaEstimacion, type Descarga } from './estimacion';
+import { avisoIncompleta, etiquetaSigno } from './faltaLLM';
 import Progreso, { Girador } from './Progreso';
 import Logo from './Logo';
 import { celulaPenaliza, celulasQuePesanEntero, ESTUDIO_NK, EstudioContexto, etiquetaEstudio, extrasVersion2, leerEstudio, leerTablaLog2fc, TIPO_CELULAR_TEXTO, VERSION_2, type Estudio } from './estudio';
@@ -130,6 +133,7 @@ interface Resultado {
   };
   // agotados: proveedor (gemini | groq) -> por qué dejó de responder en esta ejecución (cupo, clave, sin_clave, fallo)
   llm: { llamadas: number; reutilizadas: number; pendientes: number; tokens: number; agotados?: Record<string, string> };
+  aviso_llm?: string | null; // faltan respuestas del LLM: la ruta terminó con lo que sí se pudo decidir
   tiempos: { fase1: number; fase2: number; fase3: number };
   carpeta: string;
   excel_b64: string;
@@ -176,6 +180,7 @@ const MOTIVO_TEXTO: Record<string, string> = {
   respaldo_secundario: 'Respondió gpt-oss porque Gemini falló.',
   peso_por_defecto: 'Sin confianza del modelo: se usó un peso por defecto.',
   votos_sin_peso: 'Los artículos no pesan lo suficiente.',
+  pendiente_fase2: 'No se pudo preguntar al LLM (sin clave, sin cupo o sin servicio): cuando se responda, este gen puede tener signo.',
   incoherencia_respuesta: 'La respuesta del LLM era incoherente.',
   json_invalido: 'La respuesta del LLM no se pudo leer.',
   LLM_y_revision: 'Gen con función doble conocida: se revisa siempre.',
@@ -308,7 +313,7 @@ const ChipGen = ({ g, onClick }: { g: GeneContribution; onClick: () => void }) =
   return (
     <button
       onClick={onClick}
-      title={`${g.Gen}: ${g.Direccion === 'up' ? 'sobreexpresado' : 'infraexpresado'}, ${(SIGNO_TEXTO[g.Signo_par] || g.Signo_par).toLowerCase()}`}
+      title={`${g.Gen}: ${g.Direccion === 'up' ? 'sobreexpresado' : 'infraexpresado'}, ${etiquetaSigno(g.Signo_par, g.Estado_par, SIGNO_TEXTO).toLowerCase()}`}
       style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--c-334155)', backgroundColor: 'var(--c-0f172a)', color: 'var(--c-f8fafc)', fontSize: '12px', cursor: 'pointer' }}
     >
       <span style={{ color: g.Direccion === 'up' ? 'var(--c-6ee7b7)' : 'var(--c-fda4af)' }}>{g.Direccion === 'up' ? '▲' : '▼'}</span>
@@ -362,10 +367,14 @@ const Veredicto = ({ r, pares, onGen }: { r: PathwayResult; pares: GeneContribut
         <div>
           <div style={{ fontSize: '24px', fontWeight: 'bold', color }}>{TITULO_LECTURA[r.Lectura] || r.Lectura}</div>
           <div style={{ fontSize: '13px', color: 'var(--c-cbd5e1)', marginTop: '4px', maxWidth: '720px', lineHeight: 1.5 }}>{solidez}</div>
-          {(r.Sensible_al_peso === 'sí' || r.n_pendiente > 0) && (
+          {avisoIncompleta(r.n_pendiente) && (
+            <div style={{ fontSize: '13px', fontWeight: 'bold', color: 'var(--c-fbbf24)', marginTop: '6px', maxWidth: '720px', lineHeight: 1.5 }}>
+              ⚠️ {avisoIncompleta(r.n_pendiente)}
+            </div>
+          )}
+          {r.Sensible_al_peso === 'sí' && (
             <div style={{ fontSize: '12px', color: 'var(--c-fbbf24)', marginTop: '4px' }}>
-              {r.Sensible_al_peso === 'sí' && 'Si cada gen pesa según cuánto cambia su expresión (log2FC), la lectura cambia: conviene revisarla. '}
-              {r.n_pendiente > 0 && `${r.n_pendiente} genes siguen pendientes del LLM.`}
+              Si cada gen pesa según cuánto cambia su expresión (log2FC), la lectura cambia: conviene revisarla.
             </div>
           )}
         </div>
@@ -399,21 +408,13 @@ const Veredicto = ({ r, pares, onGen }: { r: PathwayResult; pares: GeneContribut
   );
 };
 
-// Aviso del LLM al terminar una ruta. Sin ninguna clave con cupo (Gemini y Groq agotados), el aviso del límite diario.
+// Nota del LLM al terminar una ruta: qué proveedor dejó de responder y que respondió el respaldo. Si alguna pregunta
+// se quedó sin respuesta, el puente da aviso_llm, que se enseña aparte (src/faltaLLM.ts).
 const avisoLLM = (llm: Resultado['llm']): { texto: string; grave: boolean } | null => {
-  const agotados = llm.agotados || {};
-  const detalle = Object.entries(agotados)
+  const detalle = Object.entries(llm.agotados || {})
     .map(([p, m]) => `${NOMBRE_PROVEEDOR[p] || p}: ${MOTIVO_AGOTADO[m] || m}`)
     .join('; ');
-  if (!llm.pendientes) return detalle ? { texto: ` (${detalle}; respondió el respaldo).`, grave: false } : null;
-  const motivos = ['gemini', 'groq'].map((p) => agotados[p]);
-  if (motivos.every((m) => m === 'sin_clave')) {
-    return { texto: ` ⚠️ No hay ninguna clave del LLM: ${llm.pendientes} preguntas quedaron pendientes. Añade tus claves en ⚙ → token-api y vuelve a ejecutar la ruta.`, grave: true };
-  }
-  if (motivos.every((m) => m === 'cupo' || m === 'sin_clave')) {
-    return { texto: ` ⚠️ Se ha acabado tu límite diario de llamadas al LLM: ${llm.pendientes} preguntas quedaron pendientes. Añade el token de otra cuenta en ⚙ → token-api o espera al día siguiente, y vuelve a ejecutar la ruta.`, grave: true };
-  }
-  return { texto: ` ⚠️ ${llm.pendientes} preguntas quedaron pendientes${detalle ? ` (${detalle})` : ''}: revisa las claves en ⚙ → token-api o vuelve a ejecutar la ruta más tarde.`, grave: true };
+  return detalle ? { texto: ` (${detalle}; respondió el respaldo).`, grave: false } : null;
 };
 
 export default function App() {
@@ -448,7 +449,8 @@ export default function App() {
 
   const [isRunning, setIsRunning] = useState(false);
   const [currentStep, setCurrentStep] = useState<number>(0);
-  const [segundos, setSegundos] = useState<number>(0);
+  const [descarga, setDescarga] = useState<Descarga | null>(null); // avance real de lo que tarda (Fase 1 y 2)
+  const [fase1Final, setFase1Final] = useState(false); // la Fase 1 está en su última etapa larga
   const [inicioFase, setInicioFase] = useState<number>(0); // ms en que el puente informó de la fase en curso
   const faseActual = useRef<number>(0);
   const [inicioRuta, setInicioRuta] = useState<number>(0); // ms del arranque, para el contador de Progreso
@@ -456,6 +458,11 @@ export default function App() {
   const [feedback, setFeedback] = useState<{ type: 'info' | 'ok' | 'err'; msg: string; tokens?: boolean } | null>(null);
   const [panelTokens, setPanelTokens] = useState(false);
   const cerrarTokens = useCallback(() => setPanelTokens(false), []);
+  const [panelCaducidad, setPanelCaducidad] = useState(false);
+  const cerrarCaducidad = useCallback(() => setPanelCaducidad(false), []);
+  const [avisoClaves, setAvisoClaves] = useState(false);
+  const cerrarAvisoClaves = useCallback(() => setAvisoClaves(false), []);
+  const comprobadoAlAbrir = useRef(false);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [abierto, setAbierto] = useState<string | null>(null);
   const [criterio, setCriterio] = useState<Record<string, Criterio>>({});
@@ -479,6 +486,42 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
+  // La interfaz sigue una ruta que ya está ejecutando el puente: su barra de progreso y, al acabar, su resultado
+  const engancharse = useCallback((en: RutaEnMarcha, msg: string) => {
+    const inicio = en.inicioMs ?? Date.now();
+    inicioRef.current = inicio;
+    faseActual.current = en.fase;
+    setInicioFase(Date.now());
+    setInicioRuta(inicio);
+    setDescarga(null);
+    setResultado(null);
+    setCriterio({});
+    setCurrentStep(en.fase);
+    setIsRunning(true);
+    setFeedback({ type: 'info', msg });
+  }, []);
+
+  // Al abrirse, en cuanto responde el puente: si ya hay una ruta en marcha (la ventana se recargó o el programa se
+  // abrió otra vez), la interfaz se engancha a ella; y si no hay ninguna clave del LLM, avisa (src/arranque.ts)
+  useEffect(() => {
+    if (!backendOnline || comprobadoAlAbrir.current) return;
+    comprobadoAlAbrir.current = true;
+    (async () => {
+      try {
+        const en = rutaEnMarcha(await (await fetch(`${API_URL}/estado`)).json());
+        if (en) engancharse(en, `Ejecutando ${en.goId}${en.descripcion ? ` (${en.descripcion})` : ''}: Fases 1 → 2 → 3...`);
+      } catch {
+        // sin respuesta: la interfaz empieza como siempre
+      }
+      try {
+        const d = await (await fetch(`${API_URL}/claves`)).json();
+        if (faltanClavesLLM(d?.proveedores)) setAvisoClaves(true);
+      } catch {
+        // sin respuesta: no se avisa
+      }
+    })();
+  }, [backendOnline, engancharse]);
+
   // El estudio (tipo celular y tejido) lo da el puente; sin puente se queda el de CIMUS
   useEffect(() => {
     if (!backendOnline) return;
@@ -492,9 +535,10 @@ export default function App() {
   useEffect(() => {
     if (!isRunning) return;
     const id = setInterval(async () => {
-      setSegundos(Math.round((Date.now() - inicioRef.current) / 1000));
       try {
         const d = await (await fetch(`${API_URL}/estado`)).json();
+        setDescarga(d.estado === 'ejecutando' ? d.descarga ?? null : null);
+        setFase1Final(d.estado === 'ejecutando' && d.fase1_final === true);
         if (d.estado === 'ejecutando') {
           if (d.fase !== faseActual.current) {
             faseActual.current = d.fase;
@@ -509,6 +553,10 @@ export default function App() {
           setCurrentStep(4);
           setIsRunning(false);
           const aviso = avisoLLM(r.llm);
+          if (r.aviso_llm) {
+            setFeedback({ type: 'err', msg: r.aviso_llm, tokens: true });
+            return;
+          }
           setFeedback({
             type: aviso?.grave ? 'err' : 'ok',
             msg: `${d.GO_ID} ejecutada en ${r.tiempos.fase1 + r.tiempos.fase2 + r.tiempos.fase3} s.${aviso?.texto || ''}`,
@@ -517,7 +565,8 @@ export default function App() {
         } else if (d.estado === 'error') {
           setIsRunning(false);
           setCurrentStep(0);
-          setFeedback({ type: 'err', msg: `Error en la Fase ${d.fase}: ${d.error}` });
+          const aviso = avisoDeError(d);
+          setFeedback({ type: 'err', msg: aviso.msg, tokens: aviso.tokens });
         }
       } catch {
         // el puente puede tardar en responder mientras trabaja: se reintenta en el siguiente ciclo
@@ -659,12 +708,20 @@ export default function App() {
         body: JSON.stringify({ ...rutaSel, ...extrasVersion2(VERSION_2, celulaElegida, log2fcSubido?.valores ?? null) }),
       });
       const d = await res.json();
+      if (res.status === 409) {
+        // ya hay una ruta en marcha (lanzada desde otra ventana): en vez del error, se sigue esa
+        const en = rutaEnMarcha(await (await fetch(`${API_URL}/estado`)).json());
+        if (en) {
+          engancharse(en, mensajeEnganche(en));
+          return;
+        }
+      }
       if (!res.ok || !d.ok) throw new Error(d.error || 'No se pudo lanzar la ejecución');
       inicioRef.current = Date.now();
       faseActual.current = 1;
       setInicioFase(inicioRef.current);
       setInicioRuta(inicioRef.current);
-      setSegundos(0);
+      setDescarga(null);
       setResultado(null);
       setCriterio({});
       setCurrentStep(1);
@@ -766,11 +823,21 @@ export default function App() {
             {tema === 'oscuro' ? <Sun size={15} /> : <Moon size={15} />}
             <span>{tema === 'oscuro' ? 'Fondo blanco' : 'Fondo oscuro'}</span>
           </button>
-          <MenuAjustes onTokenApi={() => setPanelTokens(true)} />
+          <MenuAjustes onTokenApi={() => setPanelTokens(true)} onCaducidad={() => setPanelCaducidad(true)} />
         </div>
       </header>
 
       {panelTokens && <PanelTokens api={API_URL} onCerrar={cerrarTokens} />}
+      {panelCaducidad && <PanelCaducidad api={API_URL} onCerrar={cerrarCaducidad} />}
+      {avisoClaves && !panelTokens && (
+        <AvisoClaves
+          onCerrar={cerrarAvisoClaves}
+          onAnadir={() => {
+            setAvisoClaves(false);
+            setPanelTokens(true);
+          }}
+        />
+      )}
 
       {/* FEEDBACK */}
       {feedback && (
@@ -831,7 +898,7 @@ export default function App() {
                 }}
               >
                 {isRunning ? <Girador size={16} color="var(--c-020617)" /> : <Play size={16} />}
-                <span>{isRunning ? `Ejecutando... (${segundos} s)` : rutaSel ? `Ejecutar ${rutaSel.GO_ID}` : 'Elige una ruta'}</span>
+                <span>{isRunning ? 'Ejecutando...' : rutaSel ? `Ejecutar ${rutaSel.GO_ID}` : 'Elige una ruta'}</span>
               </button>
             </div>
           </div>
@@ -891,6 +958,7 @@ export default function App() {
               inicioFase={inicioFase}
               nombreFase={PASOS.find((s) => s.step === currentStep)?.title.split('· ')[1] || ''}
               totalFinal={resultado ? resultado.tiempos.fase1 + resultado.tiempos.fase2 + resultado.tiempos.fase3 : null}
+              estimacion={isRunning ? lineaEstimacion(currentStep, descarga, fase1Final) : null}
             />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
               {PASOS.map((s) => {
@@ -1077,7 +1145,7 @@ export default function App() {
                   <span style={notaTarjeta}>
                     Pesando cada gen por su log2FC: NPS {formatoNPS((rutaVista || rutaRes).NPS_log2FC)} ({(rutaVista || rutaRes).Lectura_log2FC || 'sin tabla'}).
                     {(rutaVista || rutaRes).Sensible_al_peso === 'sí' && <strong style={{ color: 'var(--c-fbbf24)' }}> La lectura cambia con ese peso: revisarla.</strong>}
-                    {(rutaVista || rutaRes).n_pendiente > 0 && <strong style={{ color: 'var(--c-fbbf24)' }}> {(rutaVista || rutaRes).n_pendiente} genes pendientes de la Fase 2.</strong>}
+                    {(rutaVista || rutaRes).n_pendiente > 0 && <strong style={{ color: 'var(--c-fbbf24)' }}> Falta la respuesta del LLM en {(rutaVista || rutaRes).n_pendiente} {(rutaVista || rutaRes).n_pendiente === 1 ? 'gen' : 'genes'}.</strong>}
                   </span>
                 </div>
               </div>
@@ -1116,9 +1184,8 @@ export default function App() {
                             <td style={{ padding: '9px', fontFamily: 'monospace', fontWeight: 'bold' }}>{g.Gen}</td>
                             <td style={{ padding: '9px', color: g.Direccion === 'up' ? 'var(--c-6ee7b7)' : 'var(--c-fda4af)' }}>{g.Direccion === 'up' ? 'Sobreexpresado' : 'Infraexpresado'}</td>
                             <td style={{ padding: '9px', fontWeight: 'bold', color: g.Signo_par === '+1' ? 'var(--c-2dd4bf)' : g.Signo_par === '-1' ? 'var(--c-fb7185)' : 'var(--c-fbbf24)' }}>
-                              {SIGNO_TEXTO[g.Signo_par] || g.Signo_par}
+                              {etiquetaSigno(g.Signo_par, g.Estado_par, SIGNO_TEXTO)}
                               {g.Estado_par === 'revisar' && <span style={{ fontWeight: 'normal', color: 'var(--c-fbbf24)' }}> (a revisar)</span>}
-                              {g.Estado_par === 'pendiente' && <span style={{ fontWeight: 'normal', color: 'var(--c-fbbf24)' }}> (pendiente)</span>}
                               {criterio[g.Gen] && automatico[g.Gen] && (
                                 <div style={{ fontWeight: 'normal', fontSize: '11px', color: 'var(--c-fbbf24)' }}>
                                   a mano; automático: {(SIGNO_TEXTO[automatico[g.Gen].Signo_par] || automatico[g.Gen].Signo_par).toLowerCase()}
@@ -1170,7 +1237,7 @@ export default function App() {
                                       {a.Titulo && <span style={{ color: 'var(--c-e2e8f0)' }}> · {a.Titulo}</span>}
                                     </div>
                                     <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)', marginTop: '3px' }}>
-                                      <strong style={{ color: a.Signo === '+1' ? 'var(--c-2dd4bf)' : a.Signo === '-1' ? 'var(--c-fb7185)' : 'var(--c-fbbf24)' }}>{SIGNO_TEXTO[a.Signo] || a.Signo}</strong>
+                                      <strong style={{ color: a.Signo === '+1' ? 'var(--c-2dd4bf)' : a.Signo === '-1' ? 'var(--c-fb7185)' : 'var(--c-fbbf24)' }}>{etiquetaSigno(a.Signo, a.Estado, SIGNO_TEXTO)}</strong>
                                       {motivos(a.Motivos).length > 0 && <> · {motivos(a.Motivos).join(' ')}</>}
                                     </div>
                                     {a.Tipo_evidencia && (
@@ -1245,7 +1312,7 @@ export default function App() {
               </div>
               <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)', lineHeight: 1.5 }}>
                 Se ejecutan seguidas las tres fases: ingesta (GO y abstracts de PubMed), inferencia con Gemini (gpt-oss solo si Gemini falla) y Net Pathway Score.
-                Con las cachés tarda unos segundos; en frío, unos 2–3 minutos. Las respuestas ya registradas no se vuelven a pedir al LLM.
+                Si la ruta ya se ejecutó antes, tarda unos segundos. La primera vez descarga sus artículos y tarda varios minutos, según los genes y lo rápido que responda Europe PMC (unos 10 min con 18 genes); mientras, la barra enseña cuánto falta. Las respuestas ya registradas no se vuelven a pedir al LLM.
               </div>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '18px' }}>

@@ -1,8 +1,9 @@
-// Rueda de ajustes de la cabecera y panel «token-api»: las claves de Gemini y de Groq que usa la Fase 2, y la clave
-// y el correo de NCBI que usa la Fase 1. El puente las guarda en codigo/.env (no se sube a GitHub) y de las claves
-// solo devuelve sus primeras y últimas letras.
+// Rueda de ajustes de la cabecera con dos paneles: «token-api» (las claves de Gemini y de Groq que usa la Fase 2, y
+// la clave y el correo de NCBI que usa la Fase 1) y «Caducidad de datos» (los días que valen los artículos
+// descargados). El puente lo guarda en codigo/.env (no se sube a GitHub) y de las claves solo devuelve sus primeras
+// y últimas letras.
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyRound, Loader2, Settings, Trash2, X } from 'lucide-react';
+import { CalendarClock, KeyRound, Loader2, Settings, Trash2, X } from 'lucide-react';
 import { mensaje, NOMBRE_PROVEEDOR } from './comun';
 
 export interface ProveedorClaves {
@@ -19,6 +20,15 @@ export interface EstadoNcbi {
   email: string | null;
   clave_de_entorno: boolean;
   email_de_entorno: boolean;
+}
+
+// Caducidad de las cachés de artículos (specs/caducidad-caches.md)
+export interface EstadoCache {
+  dias: number;
+  defecto: number;
+  min: number;
+  max: number;
+  de_entorno: boolean;
 }
 
 // Para qué sirve cada API y dónde se saca la clave (gratis en las tres)
@@ -64,8 +74,8 @@ const botonMenu: React.CSSProperties = {
   color: 'var(--c-f8fafc)', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px',
 };
 
-// Rueda arriba a la derecha con un mini-menú (de momento, una opción: token-api)
-export function MenuAjustes({ onTokenApi }: { onTokenApi: () => void }) {
+// Rueda arriba a la derecha con un mini-menú: token-api y Caducidad de datos
+export function MenuAjustes({ onTokenApi, onCaducidad }: { onTokenApi: () => void; onCaducidad: () => void }) {
   const [abierto, setAbierto] = useState(false);
   const caja = useRef<HTMLDivElement>(null);
 
@@ -100,6 +110,17 @@ export function MenuAjustes({ onTokenApi }: { onTokenApi: () => void }) {
           >
             <KeyRound size={15} color="var(--c-2dd4bf)" />
             <span>token-api</span>
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setAbierto(false);
+              onCaducidad();
+            }}
+            style={{ width: '100%', padding: '8px 10px', borderRadius: '7px', border: 'none', background: 'none', color: 'var(--c-f8fafc)', fontSize: '13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', textAlign: 'left' }}
+          >
+            <CalendarClock size={15} color="var(--c-2dd4bf)" />
+            <span>Caducidad de datos</span>
           </button>
         </div>
       )}
@@ -354,6 +375,156 @@ export function PanelTokens({ api, onCerrar }: { api: string; onCerrar: () => vo
             {filaNcbi('email')}
           </section>
         )}
+      </div>
+    </div>
+  );
+}
+
+// Panel «Caducidad de datos»: los días que valen las búsquedas de artículos y los ficheros de GO antes de volver a
+// descargarse (specs/caducidad-caches.md). Se guarda en codigo/.env (DIAS_CACHE) y vale desde la siguiente ejecución.
+export function PanelCaducidad({ api, onCerrar }: { api: string; onCerrar: () => void }) {
+  const [cache, setCache] = useState<EstadoCache | null>(null);
+  const [dias, setDias] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${api}/claves`);
+        const d = await res.json();
+        if (!res.ok || !d.ok || !d.cache) throw new Error(d.error || 'El puente no devolvió la caducidad');
+        setCache(d.cache);
+      } catch (err) {
+        setError(`No se pudo leer la caducidad: ${mensaje(err)}. ¿Está en marcha api_puente.py?`);
+      }
+    })();
+    const escape = (e: KeyboardEvent) => e.key === 'Escape' && onCerrar();
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [api, onCerrar]);
+
+  const guardar = async () => {
+    const n = Number(dias);
+    if (!Number.isInteger(n)) return;
+    setOcupado(true);
+    setError(null);
+    setAviso(null);
+    try {
+      const res = await fetch(`${api}/claves`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ proveedor: 'cache', accion: 'guardar', dias: n }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.ok) throw new Error(d.error || 'No se pudo guardar');
+      setCache(d.cache);
+      setDias('');
+      setAviso(d.ejecutando ? `Caducidad guardada: ${n} días. Hay una ruta en marcha: el cambio vale desde la siguiente ejecución.` : `Caducidad guardada: ${n} días.`);
+    } catch (err) {
+      setError(mensaje(err));
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const bloqueado = !cache || cache.de_entorno || ocupado;
+  return (
+    <div onMouseDown={(e) => e.target === e.currentTarget && onCerrar()} style={{ position: 'fixed', inset: 0, zIndex: 50, backgroundColor: 'rgba(2, 6, 23, 0.6)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '60px 16px', overflowY: 'auto' }}>
+      <div role="dialog" aria-modal="true" aria-label="Caducidad de datos" style={{ width: '100%', maxWidth: '560px', borderRadius: '14px', border: '1px solid var(--c-334155)', backgroundColor: 'var(--c-0f172a)', color: 'var(--c-f8fafc)', padding: '20px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+          <span style={{ fontSize: '16px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <CalendarClock size={18} color="var(--c-2dd4bf)" /> Caducidad de datos
+          </span>
+          <button onClick={onCerrar} aria-label="Cerrar" style={{ ...botonMenu, padding: '5px' }}>
+            <X size={15} />
+          </button>
+        </div>
+
+        {error && <div style={{ fontSize: '12px', color: 'var(--c-fda4af)', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--c-be123c)', backgroundColor: 'rgba(225, 29, 72, 0.12)' }}>{error}</div>}
+        {aviso && <div style={{ fontSize: '12px', color: 'var(--c-5eead4)', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--c-0f766e)', backgroundColor: 'rgba(20, 184, 166, 0.1)' }}>{aviso}</div>}
+
+        {!cache && !error && (
+          <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Loader2 size={14} className="animate-spin" /> Leyendo la caducidad…
+          </div>
+        )}
+
+        {cache && (
+          <>
+            <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)', lineHeight: 1.5 }}>
+              Las búsquedas de artículos (Europe PMC, gene2pubmed y GeneRIF) y las anotaciones de Gene Ontology se vuelven a descargar cuando tienen más de <strong style={{ color: 'var(--c-f8fafc)' }}>{cache.dias} días</strong>, por si han salido artículos nuevos. Las respuestas del modelo de lenguaje no caducan: si el abstract no cambia, se reutilizan.
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--c-fbbf24)', lineHeight: 1.5 }}>
+              Cambiarlo es bajo tu responsabilidad. Con más días, el resultado puede no incluir los artículos más recientes. Con menos, cada ruta tarda más (unos 10 min en vez de segundos) y pide clave del modelo de lenguaje para los artículos nuevos.
+            </div>
+            {cache.de_entorno && (
+              <div style={{ fontSize: '11px', color: 'var(--c-fbbf24)' }}>
+                DIAS_CACHE está en las variables de entorno del sistema, que mandan sobre codigo/.env: quítala de ahí para cambiarla desde aquí.
+              </div>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                guardar();
+              }}
+              style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <input
+                type="number"
+                min={cache.min}
+                max={cache.max}
+                step={1}
+                disabled={bloqueado}
+                value={dias}
+                onChange={(e) => setDias(e.target.value)}
+                placeholder={String(cache.dias)}
+                aria-label="Días que valen los datos descargados"
+                style={{ ...campoTexto, flex: '0 0 110px' }}
+              />
+              <span style={{ fontSize: '12px', color: 'var(--c-94a3b8)' }}>días (de {cache.min} a {cache.max}; {cache.defecto} por defecto)</span>
+              <button type="submit" disabled={bloqueado || !dias.trim()} style={{ ...botonMenu, opacity: bloqueado || !dias.trim() ? 0.5 : 1 }}>
+                {ocupado ? <Loader2 size={14} className="animate-spin" /> : null}
+                Guardar
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Aviso al abrir el programa sin ninguna clave del LLM: sin ella no se pueden analizar rutas nuevas
+export function AvisoClaves({ onAnadir, onCerrar }: { onAnadir: () => void; onCerrar: () => void }) {
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => e.key === 'Escape' && onCerrar();
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [onCerrar]);
+  return (
+    <div onMouseDown={(e) => e.target === e.currentTarget && onCerrar()} style={{ position: 'fixed', inset: 0, zIndex: 50, backgroundColor: 'rgba(2, 6, 23, 0.6)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '60px 16px', overflowY: 'auto' }}>
+      <div role="dialog" aria-modal="true" aria-label="Falta una clave de API" style={{ width: '100%', maxWidth: '520px', borderRadius: '14px', border: '1px solid var(--c-b45309)', backgroundColor: 'var(--c-0f172a)', color: 'var(--c-f8fafc)', padding: '20px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <span style={{ fontSize: '16px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <KeyRound size={18} color="var(--c-fbbf24)" /> Falta una clave de API
+        </span>
+        <div style={{ fontSize: '13px', color: 'var(--c-cbd5e1)', lineHeight: 1.6 }}>
+          Para analizar una ruta, el programa pregunta a un modelo de lenguaje qué dicen los artículos de cada gen. Hace falta <strong style={{ color: 'var(--c-f8fafc)' }}>al menos una clave gratuita de Gemini o de Groq</strong>:
+        </div>
+        <ul style={{ margin: 0, paddingLeft: '20px', fontSize: '12px', color: 'var(--c-94a3b8)', lineHeight: 1.7 }}>
+          <li><strong style={{ color: 'var(--c-e2e8f0)' }}>Gemini</strong> (el principal): <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" style={{ color: 'var(--c-5eead4)' }}>aistudio.google.com/apikey</a></li>
+          <li><strong style={{ color: 'var(--c-e2e8f0)' }}>Groq</strong> (el respaldo): <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" style={{ color: 'var(--c-5eead4)' }}>console.groq.com/keys</a></li>
+        </ul>
+        <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)', lineHeight: 1.5 }}>
+          Se pega en la rueda ⚙ de arriba a la derecha → token-api y se queda guardada en este equipo. Sin clave, las preguntas que el programa ya tiene respondidas se reutilizan, pero las demás quedan pendientes.
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+          <button onClick={onCerrar} style={botonMenu}>Más tarde</button>
+          <button onClick={onAnadir} style={{ ...botonMenu, backgroundColor: 'var(--c-14b8a6)', borderColor: 'var(--c-14b8a6)', color: 'var(--c-020617)', fontWeight: 'bold' }}>
+            <KeyRound size={14} /> Añadir clave
+          </button>
+        </div>
       </div>
     </div>
   );

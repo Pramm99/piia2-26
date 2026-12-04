@@ -8,6 +8,9 @@ Chrome, la abre en el navegador por defecto y deja una ventanita para cerrar el 
 Empaquetado (construir.py), el código de las fases va al lado del ejecutable, en codigo/, tal cual está en el
 repositorio: así codigo/data (cachés y registro del LLM) y codigo/.env (claves) funcionan igual que siempre. Sin
 empaquetar, `python empaquetado/lanzador.py` desde codigo/ usa este mismo repositorio.
+
+Con `--preparar-datos` no abre nada: descarga los datos que no dependen de la ruta (OBO, GAF y lista de
+inmunoglobulinas de HGNC) y termina. Lo lanza el instalador, para que la primera ruta no los espere.
 """
 import importlib
 import os
@@ -58,6 +61,20 @@ def _dependencias_de_las_fases():  # pragma: no cover
     import base64, collections, csv, dataclasses, datetime, functools, gzip, hashlib, html, json, math  # noqa
     import re, typing, unicodedata, uuid, urllib.error, urllib.parse, xml.etree.ElementTree  # noqa
     import numpy, openpyxl, pandas, requests, urllib3  # noqa
+
+
+def preparar_datos():
+    """OBO, GAF (con la caducidad de specs/caducidad-caches.md) y lista de inmunoglobulinas, con el código de la
+    Fase 1. Las cachés de artículos dependen de la ruta: esas las descarga la primera ejecución de cada una."""
+    for ruta in (dir_codigo() / "fase1_ingesta", dir_codigo()):
+        if str(ruta) not in sys.path:
+            sys.path.insert(0, str(ruta))
+    import config
+    import inmunoglobulinas
+    import red
+    red.descargar_archivo(config.OBO_URL, config.OBO_FILE, config.dias_cache())
+    red.descargar_archivo(config.GAF_URL, config.GAF_FILE, config.dias_cache())
+    inmunoglobulinas.cargar_lista_ig()
 
 
 def navegador_app():
@@ -257,11 +274,21 @@ class Lanzador:
 
 
 def main():
+    preparar = "--preparar-datos" in sys.argv[1:]
     # Sin consola (el .exe), los print de las fases van al registro; el puente reconfigura stdout y necesita uno
     if getattr(sys, "frozen", False) or sys.stdout is None:
-        registro = open(dir_app() / "registro.log", "w", encoding="utf-8", errors="replace", buffering=1)
+        nombre = "preparar_datos.log" if preparar else "registro.log"
+        registro = open(dir_app() / nombre, "w", encoding="utf-8", errors="replace", buffering=1)
         sys.stdout = sys.stderr = registro
     print(f"{NOMBRE} {VERSION} · {time.strftime('%Y-%m-%d %H:%M:%S')} · código en {dir_codigo()}")
+    if preparar:
+        try:
+            preparar_datos()
+            print("Datos preparados.")
+            os._exit(0)
+        except Exception:
+            traceback.print_exc()
+            os._exit(1)
     barra_tareas.identidad_del_proceso()
     try:
         Lanzador().ejecutar()

@@ -13,24 +13,34 @@
   9. salida          -> embudo por consola y Excel final
 """
 import pandas as pd
+import requests
 
 import salida
 from abstracts import descargar_abstracts
-from config import GAF_FILE, GAF_URL, OBO_FILE, OBO_URL
+from config import GAF_FILE, GAF_URL, MENSAJE_SIN_CONEXION, OBO_FILE, OBO_URL, dias_cache
 from cruce_gaf import cruzar_con_gaf
 from entrada_excel import cargar_entrada, leer_entrada
 from grafo_go import cargar_go, cargar_sinonimos, construir_desc_map
 from inmunoglobulinas import construir_hoja_ig, detectar_inmunoglobulinas
 from pmid_externos import buscar_pmids_externos
 from polaridad import cerrar_sin_evidencia, triaje_pares
-from red import descargar_archivo
+from red import anunciar_etapa, descargar_archivo
 
 
 def ejecutar_fase_1():
+    """Sin red, si la ruta necesita descargar algo (datos nuevos o de más de DIAS_CACHE días), para con un
+    mensaje claro en vez de seguir con menos artículos."""
+    try:
+        _ejecutar_fase_1()
+    except requests.exceptions.ConnectionError as e:
+        raise RuntimeError(MENSAJE_SIN_CONEXION.format(dias=dias_cache())) from e
+
+
+def _ejecutar_fase_1():
     print("--- INICIANDO FASE 1 ---")
     tablas = leer_entrada()  # valida las columnas antes de cualquier descarga
-    descargar_archivo(OBO_URL, OBO_FILE)
-    descargar_archivo(GAF_URL, GAF_FILE)
+    descargar_archivo(OBO_URL, OBO_FILE, dias_cache())
+    descargar_archivo(GAF_URL, GAF_FILE, dias_cache())
     hijos, alias = cargar_go(OBO_FILE)
 
     df_excel, pares = cargar_entrada(alias, tablas)
@@ -61,6 +71,7 @@ def ejecutar_fase_1():
         return
 
     pmids = df_ev["PMID"].unique().tolist()
+    anunciar_etapa("abstracts_finales")
     df_abs = descargar_abstracts(pmids)
 
     base, con, sin = salida.combinar(df_excel, df_ev, df_abs)

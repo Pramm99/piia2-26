@@ -103,7 +103,7 @@ Las rutas se ordenan por `|NPS|` descendente y, a igualdad, por `GO_ID`; los par
 * **Todos los genes pesan igual; el log2FC es solo sensibilidad** (#30). Con la tabla de expresión diferencial de CIMUS:
   * los 224 genes de las dos listas están en ella, ninguno contradice su lista y todos tienen `padj` < 0,05 y |log2FC| ≥ 1. Es decir, todos ya pasaron el corte de CIMUS: estar en la lista ya dice que el cambio es real;
   * el |log2FC| va de 1 a 7,7 (mediana 1,85), y los más grandes son los menos precisos. Entre los 153 genes con algún par resuelto con signo, la correlación de Spearman entre |log2FC| y su error estándar (`lfcSE`) es 0,56. El gen que más pesaría, CX3CR1 (−7,7), tiene un `baseMean` de 3,3 y un `lfcSE` de 2,6;
-  * pesar por |log2FC| cambia la lectura de 20 de 352 rutas (ejecución de referencia del 2026-11-13, Excel completo): 12 pasan de activada o inhibida a mixta y 8 de mixta a activada o inhibida. Ninguna pasa de activada a inhibida ni al revés. Esas 20 son justo las que marca `Sensible_al_peso`.
+  * pesar por |log2FC| cambia la lectura de 20 de 352 rutas (ejecución de referencia del 2026-11-13, Excel completo): 12 pasan de activada o inhibida a mixta y 8 de mixta a activada o inhibida. Ninguna pasa de activada a inhibida ni al revés. Esas 20 son justo las que marca `Sensible_al_peso`. CIMUS (Miguel) revisó los resultados en la reunión del 2026-12-04 y los dio por buenos (#33): las rutas se presentan con la lectura del NPS con todos los genes con el mismo peso, y `Sensible_al_peso` queda como aviso para revisarlas.
 
   **Alternativas descartadas:**
   * **Peso `|log2FC|`:** da más voto a los genes poco expresados, cuyo log2FC se infla, y no cambia ninguna conclusión de signo.

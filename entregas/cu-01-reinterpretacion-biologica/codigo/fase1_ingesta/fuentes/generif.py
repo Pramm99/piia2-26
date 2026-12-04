@@ -11,9 +11,10 @@ LOTE = 1000  # máximo de MyGene.info por petición
 VACIO = {"Nombre": "", "Alias": [], "GeneRIF": []}
 
 
-def datos_mygene(genes, destino=MYGENE_CACHE):
-    """{gen: {Nombre, Alias, GeneRIF: [{PMID, Texto}]}} para símbolos humanos, con caché en disco."""
-    cache = cargar_json(destino)
+def datos_mygene(genes, destino=MYGENE_CACHE, *, caduca=True):
+    """{gen: {Nombre, Alias, GeneRIF: [{PMID, Texto}]}} para símbolos humanos, con caché en disco. La Fase 2 la lee
+    con caduca=False: solo usa los alias y no tiene por qué ir a la red."""
+    cache = cargar_json(destino, caduca=caduca)
     pendientes = sorted(set(genes) - set(cache))
     if pendientes:
         print(f"📥 Consultando GeneRIF (MyGene.info) para {len(pendientes)} genes ...")
@@ -37,5 +38,5 @@ def datos_mygene(genes, destino=MYGENE_CACHE):
                     "GeneRIF": [{"PMID": str(x["pubmed"]), "Texto": x.get("text", "")}
                                 for x in rifs if x.get("pubmed")],
                 }
-        guardar_json(cache, destino)
+        guardar_json(cache, destino, caduca=caduca)
     return {g: cache.get(g, VACIO) for g in genes}

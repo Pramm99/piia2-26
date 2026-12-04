@@ -13,6 +13,7 @@ import time
 import xml.etree.ElementTree as ET
 
 import pandas as pd
+import requests
 
 from config import CACHE_FILE, EPMC_API, NCBI_URL, ncbi
 from red import Progreso, configurar_sesion
@@ -109,6 +110,9 @@ def descargar_abstracts(pmids):
         lote = pendientes[i:i + 40]
         try:
             cache.update(_epmc_lote(sesion, lote))
+        except requests.exceptions.ConnectionError:
+            guardar_cache(cache)  # sin red: lo ya descargado no se pierde
+            raise
         except Exception as e:
             print(f"⚠️ Europe PMC (lote {i // 40}): {e}")
         if (i // 40 + 1) % GUARDAR_CADA == 0:  # si la ejecución se corta, no se repite lo ya descargado
@@ -127,12 +131,18 @@ def descargar_abstracts(pmids):
         lote = pendientes[i:i + 100]
         try:
             res = _ncbi_lote(sesion, lote, email, clave)
+        except requests.exceptions.ConnectionError:
+            guardar_cache(cache)
+            raise
         except Exception as e:
             print(f"⚠️ NCBI lote fallido ({e}); reintentando uno a uno")
             res = {}
             for p in lote:
                 try:
                     res.update(_ncbi_lote(sesion, [p], email, clave))
+                except requests.exceptions.ConnectionError:
+                    guardar_cache({**cache, **res})
+                    raise
                 except Exception as e2:
                     print(f"   ❌ PMID {p}: {e2}")  # no se cachea: se reintentará en la próxima ejecución
                 time.sleep(pausa)
