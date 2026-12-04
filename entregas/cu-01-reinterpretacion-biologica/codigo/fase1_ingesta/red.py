@@ -24,8 +24,8 @@ def _fichero_fecha(destino):
 
 
 def asegurar_fecha(destino):
-    """Crea `<destino>.fecha` con la fecha de modificación si falta o no es una fecha. Lo usa también el
-    empaquetado: al instalar, los ficheros se descomprimen con la fecha del día."""
+    """Crea `<destino>.fecha` con la fecha de modificación si falta o no es una fecha (ficheros descargados antes
+    de la caducidad)."""
     if not os.path.exists(destino):
         return
     try:

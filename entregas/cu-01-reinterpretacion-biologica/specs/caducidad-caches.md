@@ -1,7 +1,7 @@
 # Caducidad de las cachés de artículos
 
 ## Para qué
-Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las fuentes cambian: salen artículos nuevos y GO añade anotaciones. Sin caducidad, el programa repite para siempre la lista de artículos del día en que se descargó. Con ella, los datos de más de N días se descartan y se vuelven a buscar. **N = 60 por defecto (dos meses).** El usuario puede cambiarlo, bajo su responsabilidad, en ⚙, debajo de las claves de API.
+Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las fuentes cambian: salen artículos nuevos y GO añade anotaciones. Sin caducidad, el programa repite para siempre la lista de artículos del día en que se descargó. Con ella, los datos de más de N días se descartan y se vuelven a buscar. **N = 60 por defecto (dos meses).** El usuario puede cambiarlo, bajo su responsabilidad, en ⚙ → Caducidad de datos (panel propio, separado de token-api).
 
 ## Objetivos
 * Los datos que dicen **qué artículos hay** caducan a los N días y se vuelven a descargar en la siguiente ejecución que los necesite.
@@ -26,9 +26,9 @@ Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las
 * **GAF y OBO:** `red.descargar_archivo` los vuelve a descargar si su descarga, apuntada en `<fichero>.fecha` (o, si falta, la fecha de modificación), tiene más de N días ([ADR-002](../decisions/adr-002-europe-pmc-api.md)).
 * **Dónde vive N:** `DIAS_CACHE` en `codigo/.env`, igual que el correo de NCBI (no es secreto, pero es configuración de quien usa el programa). Se lee en cada ejecución (`config.dias_cache()`). Si no está o no es un entero de 1 a 365, vale 60.
 * **Puente e interfaz:** `GET /claves` devuelve los días (`cache`) y `POST /claves` con `{"proveedor": "cache", "accion": "guardar", "dias": n}` los cambia, como con NCBI. La rueda ⚙ tiene dos opciones, **token-api** y **Caducidad de datos**; la segunda abre su propio panel con los días, el aviso y un campo para cambiarlos.
-* **Sin internet:** si la ruta necesita descargar algo (datos nuevos o caducados), la Fase 1 para con «Sin conexión a internet: esta ruta necesita artículos que no están en la caché o que tienen más de N días. Conéctate o sube los días en ⚙ → token-api.» en vez de seguir con menos artículos. Europe PMC y la descarga de abstracts guardan antes lo ya descargado.
+* **Sin internet:** si la ruta necesita descargar algo (datos nuevos o caducados), la Fase 1 para con «Sin conexión a internet: esta ruta necesita artículos que no están en la caché o que tienen más de N días. Conéctate o sube los días en ⚙ → Caducidad de datos.» en vez de seguir con menos artículos. Europe PMC y la descarga de abstracts guardan antes lo ya descargado.
 * **Fase 2:** lee `cache_mygene.json` (los alias del gen para el prompt) sin caducidad, así que no va a la red ni renueva los alias por su cuenta.
-* **Programa de escritorio:** no lleva cachés de datos, solo el registro del LLM (`empaquetado/construir.py`). La primera ejecución descarga los artículos y los ficheros de GO actualizados, con la fecha de ese día.
+* **Programa de escritorio:** no lleva cachés de datos, solo el registro del LLM (`empaquetado/construir.py`). Los ficheros de GO (OBO, GAF) y la lista de inmunoglobulinas de HGNC los descarga el instalador (`--preparar-datos`), con la fecha de ese día; los artículos, la primera ejecución de cada ruta.
 * **Fase 2 en el puente:** guarda en memoria la ontología del OBO, pero la vuelve a cargar si cambia la fecha del fichero, así que usa el OBO renovado por la Fase 1 sin reiniciar el programa.
 
 ## Alternativas
@@ -37,7 +37,7 @@ Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las
 * **C. Automática a los 60 días y configurable en ⚙** (elegida por el equipo el 2026-12-04): actualizada por defecto, con control del usuario bajo su responsabilidad.
 
 ## Consecuencias que hay que tener en cuenta
-* **El programa y la presentación.** Recién instalado, la primera ruta descarga todo (unos 10 min, con internet) y pide clave del LLM para las preguntas que no estén en el registro. Para la demo conviene ejecutar antes las rutas que se vayan a enseñar: después salen en segundos durante N días. El programa que ya tiene Miguel no cambia: no tiene esta versión.
+* **El programa y la presentación.** Recién instalado, la primera ejecución de cada ruta descarga sus artículos (unos 10 min con GO:0072676, con internet) y pide clave del LLM para las preguntas que no estén en el registro. Para la demo conviene ejecutar antes las rutas que se vayan a enseñar: después salen en segundos durante N días. El programa que ya tiene Miguel no cambia: no tiene esta versión.
 * **Los KPI «con cachés» (unos 8 s) solo valen dentro de los N días.** Pasado ese tiempo, la ejecución cuesta como en frío.
 * **Reproducibilidad:** dos ejecuciones separadas más de N días pueden elegir PMIDs distintos (ADR-002). Es justo lo que se busca.
 * **Alguna pregunta al LLM puede repetirse.** El registro no caduca, pero el prompt lleva los alias del gen (MyGene) y el nombre del proceso (OBO). Si al renovarlos cambian, cambia la huella y las preguntas de ese gen o proceso se vuelven a hacer una vez. Es raro, porque los alias y los nombres de GO cambian poco.

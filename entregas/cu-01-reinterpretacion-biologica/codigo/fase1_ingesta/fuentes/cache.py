@@ -47,8 +47,7 @@ def _fechas(ruta):
 
 
 def asegurar_fechas(ruta):
-    """Pone la fecha de modificación de la caché a las claves que no tienen fecha (las de antes de la caducidad).
-    Lo usa también el empaquetado: al instalar, los ficheros se descomprimen con la fecha del día."""
+    """Pone la fecha de modificación de la caché a las claves que no tienen fecha (las de antes de la caducidad)."""
     if not os.path.exists(ruta):
         return
     datos, fechas = _leer(ruta), _fechas(ruta)

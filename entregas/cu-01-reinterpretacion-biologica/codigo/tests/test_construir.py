@@ -1,5 +1,5 @@
-"""empaquetado/construir.py: el programa no lleva cachés de datos (artículos, abstracts, GO, UniProt, HGNC...), que se
-descargan actualizadas en la primera ejecución; solo el registro de respuestas del LLM, para no volver a pagar
+"""empaquetado/construir.py: el programa no lleva cachés de datos (artículos, abstracts, GO, UniProt, HGNC...): GO y
+HGNC los descarga el instalador y los artículos, cada ruta la primera vez; solo lleva el registro de respuestas del LLM, para no volver a pagar
 preguntas ya respondidas (specs/caducidad-caches.md, ADR-006)."""
 import json
 import sys

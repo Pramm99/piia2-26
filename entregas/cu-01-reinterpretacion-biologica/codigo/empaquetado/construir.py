@@ -9,8 +9,8 @@ Deja en empaquetado/salida/ (no se versiona):
 Pasos: interfaz (npm run build) → lanzador con PyInstaller → código y datos al lado → desinstalador → app.zip →
 instalador. Necesita Node.js y, en el mismo Python que tiene requirements.txt, `pip install pyinstaller`.
 
-No lleva cachés de datos (artículos, abstracts, GO...): la primera ejecución los descarga actualizados y caducan a
-los DIAS_CACHE días (specs/caducidad-caches.md). Solo lleva el registro de respuestas del LLM de codigo/data, para
+No lleva cachés de datos (artículos, abstracts, GO...): los ficheros de GO los descarga el instalador
+(lanzador.py --preparar-datos) y los artículos, la primera ejecución de cada ruta (specs/caducidad-caches.md). Solo lleva el registro de respuestas del LLM de codigo/data, para
 no volver a pagar las preguntas ya respondidas; nunca codigo/.env, y se para si encuentra algo con forma de clave en lo que va a
 empaquetar. Los Excels de rutas y la tabla de log2FC son los de codigo/estudio.json, que va con el programa (#51).
 La tabla de log2FC de CIMUS no es pública: con --sin-datos-cimus no la lleva (y la interfaz no da el NPS pesado por
