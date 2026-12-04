@@ -86,6 +86,4 @@ python empaquetado/construir.py          # Fase 4: programa de Windows e instala
 * **Varios asistentes a la vez:** si otra sesión tiene cambios sin commit en la misma carpeta, no los incluyas en tu commit ni edites sus ficheros hasta que termine.
 
 ## Estado y pendientes
-El estado de cada componente está en la tabla de [`ARCHITECTURE.md`](ARCHITECTURE.md). Los grandes pendientes son:
-
-* probar el instalador en otro ordenador, sin Python, Node ni las cachés del equipo (quedó sin hacer al cerrar #50).
+El estado de cada componente está en la tabla de [`ARCHITECTURE.md`](ARCHITECTURE.md). No quedan grandes pendientes del código: el instalador sin cachés se probó a mano el 2026-12-04. Queda la presentación final (#27).
