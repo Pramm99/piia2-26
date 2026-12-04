@@ -68,6 +68,14 @@ def _mmss(segundos):
 # Si alguien quiere seguir el avance (el puente de la Fase 4, para estimar lo que falta), pone aquí una función
 # (etiqueta, hechos, total, segundos transcurridos) que Progreso llama en cada avance
 al_avanzar = None
+# y aquí otra (nombre de la etapa) a la que la Fase 1 avisa al entrar en su última etapa larga (abstracts finales):
+# desde ahí, lo que falta de la descarga en curso es casi todo lo que falta de la fase
+al_etapa = None
+
+
+def anunciar_etapa(nombre):
+    if al_etapa is not None:
+        al_etapa(nombre)
 
 
 class Progreso:

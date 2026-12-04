@@ -24,7 +24,7 @@ from grafo_go import cargar_go, cargar_sinonimos, construir_desc_map
 from inmunoglobulinas import construir_hoja_ig, detectar_inmunoglobulinas
 from pmid_externos import buscar_pmids_externos
 from polaridad import cerrar_sin_evidencia, triaje_pares
-from red import descargar_archivo
+from red import anunciar_etapa, descargar_archivo
 
 
 def ejecutar_fase_1():
@@ -71,6 +71,7 @@ def _ejecutar_fase_1():
         return
 
     pmids = df_ev["PMID"].unique().tolist()
+    anunciar_etapa("abstracts_finales")
     df_abs = descargar_abstracts(pmids)
 
     base, con, sin = salida.combinar(df_excel, df_ev, df_abs)

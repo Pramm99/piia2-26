@@ -97,3 +97,27 @@ def test_linea_cortada_del_registro_se_ignora(tmp_path):
     f = tmp_path / "r.jsonl"
     f.write_text('{"clave": ["v", "g", "p", "go", "m", "h"], "respuesta_cruda": ""}\n{"clave": [', encoding="utf-8")
     assert len(Registro(f)) == 1
+
+
+def test_avisa_del_avance_de_las_llamadas(tmp_path, monkeypatch):
+    """Para la estimación de la interfaz: al empezar, cuántos grupos (una llamada por gen) faltan por preguntar al
+    principal; después, uno más por cada grupo hecho. Lo que ya está en el registro no cuenta."""
+    from fase2_inferencia import ejecucion
+    avisos = []
+    monkeypatch.setattr(ejecucion, "al_avanzar", lambda e, h, t, s: avisos.append((e, h, t)))
+    registro = Registro(tmp_path / "r.jsonl")
+    ejecutar([construir_prompt(caso(gen="CD7", pmid="1"))], [ClienteSimulado("sim", _responder)], registro, cada=0)
+    avisos.clear()
+    ejecutar(_preguntas_dos_genes(), [ClienteSimulado("sim", _responder)], registro, cada=0)
+    assert avisos == [("LLM", 0, 2), ("LLM", 1, 2), ("LLM", 2, 2)]  # CD7 con un PMID nuevo y GZMB
+
+
+def test_sin_nada_que_preguntar_no_avisa(tmp_path, monkeypatch):
+    from fase2_inferencia import ejecucion
+    avisos = []
+    monkeypatch.setattr(ejecucion, "al_avanzar", lambda *a: avisos.append(a))
+    registro = Registro(tmp_path / "r.jsonl")
+    ejecutar(_preguntas(), [ClienteSimulado("sim", _responder)], registro, cada=0)
+    avisos.clear()
+    ejecutar(_preguntas(), [ClienteSimulado("sim", _responder)], registro, cada=0)
+    assert avisos == []

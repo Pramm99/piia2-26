@@ -133,3 +133,12 @@ def test_progreso_avisa_al_puente_de_cada_avance(monkeypatch):
     p.avanzar(40)
     p.avanzar(100)
     assert avisos == [("Europe PMC (abstracts)", 40, 100, 4), ("Europe PMC (abstracts)", 100, 100, 10)]
+
+
+def test_la_fase1_anuncia_su_ultima_etapa(monkeypatch):
+    etapas = []
+    monkeypatch.setattr(red, "al_etapa", etapas.append)
+    red.anunciar_etapa("abstracts_finales")
+    monkeypatch.setattr(red, "al_etapa", None)
+    red.anunciar_etapa("abstracts_finales")  # sin nadie escuchando, no pasa nada
+    assert etapas == ["abstracts_finales"]

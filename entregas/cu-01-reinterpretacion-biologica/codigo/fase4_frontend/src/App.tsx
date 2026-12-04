@@ -19,7 +19,7 @@ import { colorLectura, formatoNPS, loadXLSX, mensaje, MOTIVO_AGOTADO, NOMBRE_PRO
 import ExcelResultados from './ExcelResultados';
 import { AvisoClaves, MenuAjustes, PanelCaducidad, PanelTokens } from './TokenApi';
 import { avisoDeError, faltanClavesLLM, mensajeEnganche, rutaEnMarcha, type RutaEnMarcha } from './arranque';
-import { textoEstimacion, type Descarga } from './estimacion';
+import { lineaEstimacion, type Descarga } from './estimacion';
 import { avisoIncompleta, etiquetaSigno } from './faltaLLM';
 import Progreso, { Girador } from './Progreso';
 import Logo from './Logo';
@@ -449,7 +449,8 @@ export default function App() {
 
   const [isRunning, setIsRunning] = useState(false);
   const [currentStep, setCurrentStep] = useState<number>(0);
-  const [descarga, setDescarga] = useState<Descarga | null>(null); // avance real de la descarga en curso (Fase 1)
+  const [descarga, setDescarga] = useState<Descarga | null>(null); // avance real de lo que tarda (Fase 1 y 2)
+  const [fase1Final, setFase1Final] = useState(false); // la Fase 1 está en su última etapa larga
   const [inicioFase, setInicioFase] = useState<number>(0); // ms en que el puente informó de la fase en curso
   const faseActual = useRef<number>(0);
   const [inicioRuta, setInicioRuta] = useState<number>(0); // ms del arranque, para el contador de Progreso
@@ -537,6 +538,7 @@ export default function App() {
       try {
         const d = await (await fetch(`${API_URL}/estado`)).json();
         setDescarga(d.estado === 'ejecutando' ? d.descarga ?? null : null);
+        setFase1Final(d.estado === 'ejecutando' && d.fase1_final === true);
         if (d.estado === 'ejecutando') {
           if (d.fase !== faseActual.current) {
             faseActual.current = d.fase;
@@ -956,7 +958,7 @@ export default function App() {
               inicioFase={inicioFase}
               nombreFase={PASOS.find((s) => s.step === currentStep)?.title.split('· ')[1] || ''}
               totalFinal={resultado ? resultado.tiempos.fase1 + resultado.tiempos.fase2 + resultado.tiempos.fase3 : null}
-              estimacion={isRunning ? textoEstimacion(descarga) : null}
+              estimacion={isRunning ? lineaEstimacion(currentStep, descarga, fase1Final) : null}
             />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
               {PASOS.map((s) => {

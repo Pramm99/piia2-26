@@ -23,6 +23,7 @@ El resumen cuenta los tokens de cada modelo, incluidos los servidos de la caché
 razonamiento, cuando el proveedor los da (`usage.prompt_tokens_details.cached_tokens`,
 `usage.completion_tokens_details.reasoning_tokens`).
 """
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
@@ -48,6 +49,12 @@ class Resumen:
     motivos: Dict[str, str] = field(default_factory=dict)  # modelo agotado -> cupo | clave | sin_clave | fallo
     cortadas: int = 0                 # llamadas con la salida cortada (finish_reason "length")
     tokens: Dict[str, Dict[str, int]] = field(default_factory=dict)  # modelo -> entrada/salida/cache/razonamiento
+
+
+# Si alguien quiere seguir el avance (el puente de la Fase 4, para estimar lo que falta), pone aquí una función
+# (etiqueta, hechos, total, segundos) a la que se avisa al empezar y tras cada grupo (una llamada por gen) que el
+# principal tiene que responder; los grupos que ya están en el registro no cuentan
+al_avanzar = None
 
 
 def _sumar_tokens(resumen: Resumen, modelo: str, meta: Dict) -> None:
@@ -104,7 +111,12 @@ def _ejecutar_por_gen(preguntas: Sequence[PromptLLM], clientes: Sequence, regist
     faltan_a_alguno = [p for p in preguntas if any(clave(p, c.cfg.nombre) not in registro for c in clientes)]
     presupuesto = min(c.cfg.presupuesto_llamada for c in clientes)
     grupos = trocear_por_gen(faltan_a_alguno, presupuesto) if faltan_a_alguno else []
+    con_llamada = [g for g in grupos if any(clave(p, principal) not in registro for p in g.preguntas)]
+    hechos, inicio = 0, time.monotonic()
+    if al_avanzar is not None and con_llamada:
+        al_avanzar("LLM", 0, len(con_llamada), 0.0)
     for i, grupo in enumerate(grupos, 1):
+        llama = any(g is grupo for g in con_llamada)
         for cli in clientes:
             nombre = cli.cfg.nombre
             faltan = [p for p in grupo.preguntas if clave(p, nombre) not in registro and hace_falta(p, cli)]
@@ -117,6 +129,10 @@ def _ejecutar_por_gen(preguntas: Sequence[PromptLLM], clientes: Sequence, regist
                 print(f"⏸️ {e}. Las preguntas que faltan de {nombre} quedan pendientes para la próxima ejecución.")
                 agotados.add(nombre)
                 resumen.motivos[nombre] = getattr(e, "motivo", "fallo")
+        if llama:
+            hechos += 1
+            if al_avanzar is not None:
+                al_avanzar("LLM", hechos, len(con_llamada), time.monotonic() - inicio)
         if cada and i % cada == 0:
             print(f"   {i}/{len(grupos)} grupos | llamadas {resumen.llamadas} | reutilizadas {resumen.reutilizadas}")
 

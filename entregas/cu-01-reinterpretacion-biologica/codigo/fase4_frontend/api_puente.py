@@ -65,6 +65,7 @@ from estudio import CELULAS_DISPONIBLES, Estudio, con_celula  # noqa: E402
 from fase2_inferencia.__main__ import PRINCIPAL, SECUNDARIO  # noqa: E402
 from fase2_inferencia.cliente import MODELOS, ClienteOpenAICompatible, claves, guardar_claves  # noqa: E402
 from fase2_inferencia.cliente import _leer_env as leer_env  # noqa: E402
+from fase2_inferencia import ejecucion as f2_ejecucion  # noqa: E402
 from fase2_inferencia.esquema import ESTADO_PENDIENTE  # noqa: E402
 from fase2_inferencia.limpieza import normalizar_pmid as limpiar  # noqa: E402
 from fase2_inferencia.pipeline import ejecutar_fase2  # noqa: E402
@@ -495,16 +496,27 @@ def detalle(excel_f1: Path, excel_f2: Path, pares: pd.DataFrame, go_id: str):
     return genes, resumen
 
 
+SEGUNDOS_POR_LLAMADA_LLM = 8  # lo medido con Gemini el 2026-12-04 (18 llamadas en 141 s), antes de tener ritmo propio
+
+
 def _avance_descarga(etapa: str, hechos: int, total: int, segundos: float):
-    """Avance de una descarga larga de la Fase 1 en _estado, con lo que falta al ritmo de hasta ahora: la interfaz
-    lo enseña como estimación del tiempo."""
-    quedan = round(segundos * (total - hechos) / hechos) if hechos else None
+    """Avance de una tarea larga (descargas de la Fase 1, llamadas al LLM de la Fase 2) en _estado, con lo que falta
+    al ritmo de hasta ahora: la interfaz lo enseña como estimación del tiempo."""
+    if hechos:
+        quedan = round(segundos * (total - hechos) / hechos)
+    else:
+        quedan = total * SEGUNDOS_POR_LLAMADA_LLM if etapa == "LLM" else None
     _actualizar(descarga={"etapa": etapa, "hechos": hechos, "total": total, "quedan_s": quedan})
+
+
+def _etapa_fase1(nombre: str):
+    _actualizar(fase1_final=nombre == "abstracts_finales")
 
 
 def _sin_descarga():
     with _cerrojo:
         _estado.pop("descarga", None)
+        _estado.pop("fase1_final", None)
 
 
 def ejecutar_ruta(ruta: dict):
@@ -512,7 +524,7 @@ def ejecutar_ruta(ruta: dict):
     carpeta = DIR_SALIDAS / ruta["GO_ID"].replace(":", "_")
     carpeta.mkdir(parents=True, exist_ok=True)
     tiempos = {}
-    f1_red.al_avanzar = _avance_descarga
+    f1_red.al_avanzar, f1_red.al_etapa = _avance_descarga, _etapa_fase1
     try:
         e = preparar_estudio(carpeta, ruta.get("Celula", ""), ruta.get("Log2FC"))
         with _con_estudio(e):
@@ -521,13 +533,18 @@ def ejecutar_ruta(ruta: dict):
             try:
                 excel_f1 = _fase1(carpeta, ruta)
             finally:
-                f1_red.al_avanzar = None
+                f1_red.al_avanzar = f1_red.al_etapa = None
                 _sin_descarga()
             tiempos["fase1"] = round(time.time() - t0)
 
             t0 = time.time()
             _actualizar(fase=2)
-            excel_f2, llm = _fase2(carpeta, excel_f1)
+            f2_ejecucion.al_avanzar = _avance_descarga
+            try:
+                excel_f2, llm = _fase2(carpeta, excel_f1)
+            finally:
+                f2_ejecucion.al_avanzar = None
+                _sin_descarga()
             tiempos["fase2"] = round(time.time() - t0)
 
             t0 = time.time()

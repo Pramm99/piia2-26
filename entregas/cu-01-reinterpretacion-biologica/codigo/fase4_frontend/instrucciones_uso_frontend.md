@@ -103,7 +103,8 @@ de cada clave.
 3. Pulsa **Ejecutar GO:…** y confirma. Mientras se ejecuta, una rueda de carga, la fase en curso, una barra con el
    porcentaje y un contador de tiempo muestran cómo va. El porcentaje es aproximado: el puente solo dice en qué fase
    va, y la barra avanza dentro de cada fase hasta que pasa a la siguiente; el 100 % llega al terminar. Mientras
-   descarga artículos, debajo sale cuánto falta, aproximado («Descargando abstracts: 520 de 1.435 · quedan unos 5 min»).
+   descarga artículos o pregunta al LLM, debajo sale cuánto falta de la fase y de lo que está haciendo, aproximado
+   («Fase 1: quedan al menos 3 min · Descargando abstracts: 120 de 425 · quedan unos 3 min»).
 4. Al terminar aparece el resultado, explicado en lenguaje llano:
    * arriba, el veredicto: si la ruta está activada, inhibida, mixta o sin evidencia suficiente, la escala del NPS
      con sus tres zonas, cuántos genes la sostienen (con evidencia directa de Gene Ontology o por artículos, y cuántos

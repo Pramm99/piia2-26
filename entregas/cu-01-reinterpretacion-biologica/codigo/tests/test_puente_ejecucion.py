@@ -314,3 +314,35 @@ def test_el_estado_dice_cuanto_falta_de_las_descargas(puente, monkeypatch, tmp_p
     d = esperar(base)
     assert visto == {"etapa": "Europe PMC (abstracts)", "hechos": 40, "total": 100, "quedan_s": 30}
     assert d["estado"] == "terminado" and "descarga" not in d and red.al_avanzar is None
+
+
+def test_el_estado_lleva_la_etapa_final_de_la_fase1_y_las_llamadas_de_la_fase2(puente, monkeypatch, tmp_path):
+    """Para estimar la fase entera: en la última etapa de la Fase 1 (abstracts finales) el estado lo dice, y en la
+    Fase 2 el avance de las llamadas al LLM llega como `descarga` (al empezar, con unos 8 s por llamada)."""
+    import red
+    from fase2_inferencia import ejecucion
+    mod, base = puente
+    simular_fases(mod, monkeypatch, tmp_path)
+    visto = {}
+    fase1, fase2 = mod._fase1, mod._fase2
+
+    def fase1_con_etapa(carpeta, ruta):
+        red.anunciar_etapa("abstracts_finales")
+        visto["fase1_final"] = mod._estado.get("fase1_final")
+        return fase1(carpeta, ruta)
+
+    def fase2_con_llamadas(carpeta, excel_f1):
+        ejecucion.al_avanzar("LLM", 0, 12, 0.0)
+        visto["inicio"] = dict(mod._estado.get("descarga") or {})
+        ejecucion.al_avanzar("LLM", 3, 12, 30.0)
+        visto["luego"] = dict(mod._estado.get("descarga") or {})
+        return fase2(carpeta, excel_f1)
+    monkeypatch.setattr(mod, "_fase1", fase1_con_etapa)
+    monkeypatch.setattr(mod, "_fase2", fase2_con_llamadas)
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    d = esperar(base)
+    assert visto["fase1_final"] is True
+    assert visto["inicio"] == {"etapa": "LLM", "hechos": 0, "total": 12, "quedan_s": 96}
+    assert visto["luego"] == {"etapa": "LLM", "hechos": 3, "total": 12, "quedan_s": 90}
+    assert d["estado"] == "terminado" and "descarga" not in d and "fase1_final" not in d
+    assert red.al_etapa is None and ejecucion.al_avanzar is None
