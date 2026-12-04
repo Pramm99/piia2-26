@@ -100,7 +100,7 @@ que incluye esta ruta.
 
 | KPI | Sistema | A mano (Miguel) |
 |---|---|---|
-| Tiempo | Con cachés, 9–20 s por ruta desde la interfaz; en frío no se ha medido para esta ruta (en GO:0072678, entre 13 s y 2 min por gen) | **unas 2 h** (unos 6,7 min por gen) |
+| Tiempo (medido el 2026-12-04) | **En frío: 10,3 min** (Fase 1: 7,9 min; Fase 2: 2,3 min; Fase 3: 1 s), unos 34 s por gen. **Con cachés: 7,5–8,2 s** (tres ejecuciones seguidas) | **unas 2 h** (unos 6,7 min por gen) |
 | Genes con conclusión (cobertura) | 11 de 18 (61 %): 8 a favor de la migración y 3 en contra | 13 de 18 (72 %): 9 a favor y 4 en contra |
 | Lectura de la ruta | NPS 0,455 → **activada** | (9 − 4) / 13 = 0,385 → **activada** con los mismos umbrales |
 
@@ -125,6 +125,22 @@ lo aceptó:
   linfocitos. El modelo da confianza 30 y además la cita no se verifica, porque el abstract trae caracteres
   corruptos (`cita_no_verificada`). La anotación de GO que lo daría positivo es IBA (inferida por filogenia, no
   experimental), así que el triaje la mandó al LLM.
+
+**Cómo se midió el tiempo del sistema** (2026-12-04, la ruta sola, igual que el 25/11 con GO:0072678):
+
+- **En frío:** copia de `codigo/` con `codigo/data/` vacía salvo el OBO y el GAF de GO, y las tres fases por la línea
+  de comandos. Fase 1: 477 s, casi todo en Europe PMC (41 peticiones, 455 s y 10,8 MB, con 2 errores reintentados).
+  Fase 2: 141 s, con 18 llamadas a Gemini y ninguna a gpt-oss (42.469 tokens; 3 respuestas de error de Gemini
+  reintentadas). Fase 3: 1 s. Memoria máxima: 782 MB (Fase 1, al cargar el GAF).
+- **Con cachés:** `ejecutar_ruta` del puente, lo mismo que hace la interfaz, con las cachés y el registro del LLM ya
+  hechos. Tres ejecuciones seguidas de 8,2, 7,5 y 7,5 s, sin ninguna llamada al LLM (41 respuestas reutilizadas del
+  registro) y con el mismo resultado que la referencia: NPS 0,455, `activada`.
+- **Frente a la persona:** unas 12 veces más rápido en frío y unas 900 veces con cachés.
+
+**Resultado de la ejecución en frío.** Como el LLM no es determinista (ver «Estabilidad del resultado»), el sistema no
+da exactamente lo mismo que en la referencia: concluye en **10 genes, y los 10 coinciden con el experto** (sigue
+sin haber ningún signo contrario). ITGAL se queda sin conclusión (`baja_confianza`), y el NPS sale 0,6 →
+`activada`, la misma lectura que la referencia y que el experto. Coinciden 15 de 18 genes.
 
 **Lectura.** No concluir es la forma que tiene el sistema de no equivocarse: deja sin signo lo que el abstract no
 sostiene con una cita verificada y confianza suficiente (ADR-003), y en esta ruta no ha dado ningún signo que el
