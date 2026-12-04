@@ -50,7 +50,7 @@ def esperar(base, hasta=("terminado", "error"), limite=10):
     raise AssertionError(f"el puente sigue en {d}")
 
 
-def simular_fases(mod, monkeypatch, tmp_path, sujetar=None, fallo=None):
+def simular_fases(mod, monkeypatch, tmp_path, sujetar=None, fallo=None, llm=None):
     """Fases 1-3 de mentira con la misma forma de salida. sujetar: Event que retiene la Fase 2 (para ver la ejecución
     en marcha); fallo: fase que lanza un error."""
     llamadas = {}
@@ -65,9 +65,10 @@ def simular_fases(mod, monkeypatch, tmp_path, sujetar=None, fallo=None):
     def fase2(carpeta, excel_f1):
         if sujetar is not None:
             sujetar.wait(5)
-        return carpeta / "f2.xlsx", {"llamadas": 3, "reutilizadas": 9, "pendientes": 0, "tokens": 120, "agotados": {}}
+        return carpeta / "f2.xlsx", llm or {"llamadas": 3, "reutilizadas": 9, "pendientes": 0, "tokens": 120, "agotados": {}}
 
     def fase3(carpeta, f1, f2):
+        llamadas["fase3"] = True
         excel = carpeta / "fase3_scoring.xlsx"
         excel.write_bytes(b"excel de la fase 3")
         pares = pd.DataFrame({"Gen": ["A", "B", "C"], "GO_ID": [GO] * 3, "Signo_par": ["+1", "+1", "-1"]})
@@ -266,3 +267,41 @@ def test_tu_criterio_usa_la_celula_y_el_log2fc_de_la_ruta(puente):
     mod.preparar_estudio(carpeta)
     d = pedir(base + "/criterio", {"GO_ID": GO, "criterio": {}})[1]
     assert next(p for p in d["pares"] if p["Gen"] == "A")["W_pos"] == 1.0
+
+
+@pytest.mark.parametrize("agotados, motivo", [
+    ({"gemini": "sin_clave", "groq": "sin_clave"}, "no hay ninguna clave de Gemini ni de Groq"),
+    ({"gemini": "cupo", "groq": "sin_clave"}, "límite diario"),
+    ({"gemini": "fallo", "groq": "fallo"}, "Gemini: no responde (servicio o red caídos)"),
+])
+def test_sin_acceso_al_llm_la_ruta_no_se_da_por_buena(puente, monkeypatch, tmp_path, agotados, motivo):
+    """Si alguna pregunta se queda sin respuesta porque no se pudo acceder al LLM, la ruta termina en error con un
+    mensaje claro, sin Fase 3 ni veredicto: un resultado con genes «pendiente» parecería una conclusión."""
+    mod, base = puente
+    llm = {"llamadas": 0, "reutilizadas": 2, "pendientes": 3, "tokens": 0, "agotados": agotados}
+    llamadas = simular_fases(mod, monkeypatch, tmp_path, llm=llm)
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    d = esperar(base)
+    assert d["estado"] == "error" and d["sin_llm"] is True and "resultado" not in d and "fase3" not in llamadas
+    assert d["error"].startswith("No se pudo ejecutar la ruta correctamente: no se pudo acceder al modelo de lenguaje")
+    assert motivo in d["error"] and "⚙ → token-api" in d["error"] and "3 preguntas" in d["error"]
+
+
+def test_el_estado_dice_cuanto_falta_de_las_descargas(puente, monkeypatch, tmp_path):
+    """Mientras la Fase 1 descarga, /estado lleva el avance y lo que falta (para la estimación de la interfaz); al
+    acabar la ruta ya no."""
+    import red
+    mod, base = puente
+    simular_fases(mod, monkeypatch, tmp_path)
+    visto = {}
+    fase1 = mod._fase1
+
+    def fase1_con_descarga(carpeta, ruta):
+        red.al_avanzar("Europe PMC (abstracts)", 40, 100, 20.0)
+        visto.update(mod._estado.get("descarga") or {})
+        return fase1(carpeta, ruta)
+    monkeypatch.setattr(mod, "_fase1", fase1_con_descarga)
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    d = esperar(base)
+    assert visto == {"etapa": "Europe PMC (abstracts)", "hechos": 40, "total": 100, "quedan_s": 30}
+    assert d["estado"] == "terminado" and "descarga" not in d and red.al_avanzar is None

@@ -69,9 +69,9 @@ pega la clave en el campo de su proveedor y pulsa **Añadir**; la papelera la qu
 * si una clave de Gemini se queda sin su cupo diario, se pasa a la siguiente clave de Gemini;
 * si Gemini falla por otro motivo (clave no válida, servicio o red caídos) o se acaban todas sus claves, responde
   Groq, que también usa sus claves en orden;
-* si no queda ninguna clave con cupo, la ruta termina con las preguntas pendientes y un aviso: se ha acabado el
-  límite diario de llamadas al LLM, así que añade el token de otra cuenta (botón **Añadir token**) o espera al día
-  siguiente, y vuelve a ejecutar la ruta.
+* si no queda ninguna clave con cupo (o no hay ninguna), la ruta no se da por buena: termina con el aviso «No se
+  pudo ejecutar la ruta correctamente: no se pudo acceder al modelo de lenguaje» y el motivo. Añade el token de otra
+  cuenta (botón **Añadir token**) o espera al día siguiente, y vuelve a ejecutarla: lo ya respondido no se repite.
 
 Debajo está **NCBI** (Fase 1, opcional): una clave y un correo; **Guardar** o **Cambiar** sustituye el que hubiera y
 la papelera lo quita. De NCBI (PubMed) se descargan los artículos y abstracts de cada gen; funciona sin clave, pero con
@@ -100,7 +100,8 @@ de cada clave.
    que está en los dos Excels se ejecuta con todos sus genes.
 3. Pulsa **Ejecutar GO:…** y confirma. Mientras se ejecuta, una rueda de carga, la fase en curso, una barra con el
    porcentaje y un contador de tiempo muestran cómo va. El porcentaje es aproximado: el puente solo dice en qué fase
-   va, y la barra avanza dentro de cada fase hasta que pasa a la siguiente; el 100 % llega al terminar.
+   va, y la barra avanza dentro de cada fase hasta que pasa a la siguiente; el 100 % llega al terminar. Mientras
+   descarga artículos, debajo sale cuánto falta, aproximado («Descargando abstracts: 520 de 1.435 · quedan unos 5 min»).
 4. Al terminar aparece el resultado, explicado en lenguaje llano:
    * arriba, el veredicto: si la ruta está activada, inhibida, mixta o sin evidencia suficiente, la escala del NPS
      con sus tres zonas, cuántos genes la sostienen (con evidencia directa de Gene Ontology o por artículos, y cuántos
@@ -138,15 +139,15 @@ de cada clave.
 * **Fase 1** con los Excels subidos reducidos a la ruta elegida.
 * **Fase 2** con Gemini como principal y gpt-oss solo como respaldo (ADR-005). Usa el registro de siempre
   (`codigo/data/respuestas_llm.jsonl`): lo que ya se preguntó no se vuelve a pedir. Si una clave se queda sin cupo, pasa a la
-  siguiente; si no queda ninguna, las preguntas quedan `pendiente` y la interfaz lo avisa: basta con añadir otra clave
-  o volver a ejecutar la ruta al día siguiente.
+  siguiente; si no queda ninguna, la ruta termina en error («no se pudo acceder al modelo de lenguaje») sin Fase 3:
+  basta con añadir otra clave o volver a ejecutar la ruta al día siguiente.
 * **Claves** (`GET` y `POST /claves`): lista enmascaradas, añade y quita las claves de ⚙ → token-api en
   `codigo/.env` (Gemini y Groq, la clave y el correo de NCBI y los días de caducidad, `DIAS_CACHE`). Solo acepta peticiones desde la propia interfaz (localhost).
 * **Fase 3** con la tabla de log2FC de CIMUS si existe.
 * **«Tu criterio»** (`POST /criterio`): recalcula la Fase 3 de la ruta con los signos cambiados a mano, sin llamar al
   LLM, y escribe `fase3_scoring_criterio.xlsx` en su carpeta; `fase3_scoring.xlsx` sigue siendo el automático.
 
-Tarda unos segundos con las cachés y unos 2–3 minutos en frío (`docs/kpis.md`). Solo se ejecuta una ruta a la vez.
+Tarda unos segundos con las cachés y, en frío, de unos 10 a 20 minutos, según lo rápido que responda Europe PMC (`docs/kpis.md`). Solo se ejecuta una ruta a la vez.
 
 ## 5. Ficheros
 
@@ -156,7 +157,9 @@ Tarda unos segundos con las cachés y unos 2–3 minutos en frío (`docs/kpis.md
 | `src/App.tsx` | Interfaz: Excels de rutas, elección y ejecución de la ruta, veredicto, tarjetas por fase, tabla de genes y «Tu criterio». |
 | `src/ExcelResultados.tsx` | Excel de resultados que acumula las rutas ejecutadas, con su vista previa. |
 | `src/TokenApi.tsx` | Rueda ⚙ de la cabecera con dos paneles: token-api, para añadir y quitar las claves de Gemini y Groq y la clave y el correo de NCBI, con lo que hace cada API, y Caducidad de datos, con los días que valen los artículos descargados. |
-| `src/Progreso.tsx` | Rueda de carga, barra con el porcentaje (estimado por fases) y contador de tiempo de la ejecución. |
+| `src/Progreso.tsx` | Rueda de carga, barra con el porcentaje (estimado por fases), contador de tiempo de la ejecución y lo que falta de la descarga en curso. |
+| `src/estimacion.ts` | Texto de lo que falta de una descarga larga, con el avance real que da el puente. |
+| `src/arranque.ts` | Al abrir: engancharse a una ruta en marcha y avisar si no hay claves; aviso de error sin acceso al LLM. |
 | `src/comun.ts` | Utilidades compartidas: carga de SheetJS (desde el CDN, para leer y escribir Excel) y formatos. |
 | `src/index.css` | Paletas de colores del tema oscuro y del claro. |
 | `src/lectura.ts` | Lectura de la ruta con «Tu criterio», la misma cuenta que `fase3_scoring/nps.py` (sin React, para probarla). |

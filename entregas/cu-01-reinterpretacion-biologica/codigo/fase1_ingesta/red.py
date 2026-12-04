@@ -65,6 +65,11 @@ def _mmss(segundos):
     return f"{m} min {s:02d} s"
 
 
+# Si alguien quiere seguir el avance (el puente de la Fase 4, para estimar lo que falta), pone aquí una función
+# (etiqueta, hechos, total, segundos transcurridos) que Progreso llama en cada avance
+al_avanzar = None
+
+
 class Progreso:
     """Avisa del avance de una descarga larga (porcentaje, tiempo transcurrido y lo que falta), para que no
     parezca colgada. Avisa al cruzar cada `paso` % y como mucho una vez cada `cada_s` segundos: una descarga
@@ -77,6 +82,8 @@ class Progreso:
 
     def avanzar(self, hechos):
         ahora = time.monotonic()
+        if al_avanzar is not None:
+            al_avanzar(self.etiqueta, hechos, self.total, ahora - self.inicio)
         pct = 100 * hechos / self.total if self.total else 100
         fin = hechos >= self.total
         if fin and not self._avisado:

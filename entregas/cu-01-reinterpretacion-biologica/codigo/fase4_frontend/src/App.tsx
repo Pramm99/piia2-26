@@ -18,7 +18,8 @@ import {
 import { colorLectura, formatoNPS, loadXLSX, mensaje, MOTIVO_AGOTADO, NOMBRE_PROVEEDOR } from './comun';
 import ExcelResultados from './ExcelResultados';
 import { AvisoClaves, MenuAjustes, PanelCaducidad, PanelTokens } from './TokenApi';
-import { faltanClavesLLM, mensajeEnganche, rutaEnMarcha, type RutaEnMarcha } from './arranque';
+import { avisoDeError, faltanClavesLLM, mensajeEnganche, rutaEnMarcha, type RutaEnMarcha } from './arranque';
+import { textoEstimacion, type Descarga } from './estimacion';
 import Progreso, { Girador } from './Progreso';
 import Logo from './Logo';
 import { celulaPenaliza, celulasQuePesanEntero, ESTUDIO_NK, EstudioContexto, etiquetaEstudio, extrasVersion2, leerEstudio, leerTablaLog2fc, TIPO_CELULAR_TEXTO, VERSION_2, type Estudio } from './estudio';
@@ -400,21 +401,13 @@ const Veredicto = ({ r, pares, onGen }: { r: PathwayResult; pares: GeneContribut
   );
 };
 
-// Aviso del LLM al terminar una ruta. Sin ninguna clave con cupo (Gemini y Groq agotados), el aviso del límite diario.
+// Nota del LLM al terminar una ruta: qué proveedor dejó de responder y que respondió el respaldo. Si alguna pregunta
+// se quedó sin respuesta, la ruta no termina: el puente da un error con sin_llm (src/arranque.ts:avisoDeError).
 const avisoLLM = (llm: Resultado['llm']): { texto: string; grave: boolean } | null => {
-  const agotados = llm.agotados || {};
-  const detalle = Object.entries(agotados)
+  const detalle = Object.entries(llm.agotados || {})
     .map(([p, m]) => `${NOMBRE_PROVEEDOR[p] || p}: ${MOTIVO_AGOTADO[m] || m}`)
     .join('; ');
-  if (!llm.pendientes) return detalle ? { texto: ` (${detalle}; respondió el respaldo).`, grave: false } : null;
-  const motivos = ['gemini', 'groq'].map((p) => agotados[p]);
-  if (motivos.every((m) => m === 'sin_clave')) {
-    return { texto: ` ⚠️ No hay ninguna clave del LLM: ${llm.pendientes} preguntas quedaron pendientes. Añade tus claves en ⚙ → token-api y vuelve a ejecutar la ruta.`, grave: true };
-  }
-  if (motivos.every((m) => m === 'cupo' || m === 'sin_clave')) {
-    return { texto: ` ⚠️ Se ha acabado tu límite diario de llamadas al LLM: ${llm.pendientes} preguntas quedaron pendientes. Añade el token de otra cuenta en ⚙ → token-api o espera al día siguiente, y vuelve a ejecutar la ruta.`, grave: true };
-  }
-  return { texto: ` ⚠️ ${llm.pendientes} preguntas quedaron pendientes${detalle ? ` (${detalle})` : ''}: revisa las claves en ⚙ → token-api o vuelve a ejecutar la ruta más tarde.`, grave: true };
+  return detalle ? { texto: ` (${detalle}; respondió el respaldo).`, grave: false } : null;
 };
 
 export default function App() {
@@ -449,7 +442,7 @@ export default function App() {
 
   const [isRunning, setIsRunning] = useState(false);
   const [currentStep, setCurrentStep] = useState<number>(0);
-  const [segundos, setSegundos] = useState<number>(0);
+  const [descarga, setDescarga] = useState<Descarga | null>(null); // avance real de la descarga en curso (Fase 1)
   const [inicioFase, setInicioFase] = useState<number>(0); // ms en que el puente informó de la fase en curso
   const faseActual = useRef<number>(0);
   const [inicioRuta, setInicioRuta] = useState<number>(0); // ms del arranque, para el contador de Progreso
@@ -492,7 +485,7 @@ export default function App() {
     faseActual.current = en.fase;
     setInicioFase(Date.now());
     setInicioRuta(inicio);
-    setSegundos(Math.round((Date.now() - inicio) / 1000));
+    setDescarga(null);
     setResultado(null);
     setCriterio({});
     setCurrentStep(en.fase);
@@ -534,9 +527,9 @@ export default function App() {
   useEffect(() => {
     if (!isRunning) return;
     const id = setInterval(async () => {
-      setSegundos(Math.round((Date.now() - inicioRef.current) / 1000));
       try {
         const d = await (await fetch(`${API_URL}/estado`)).json();
+        setDescarga(d.estado === 'ejecutando' ? d.descarga ?? null : null);
         if (d.estado === 'ejecutando') {
           if (d.fase !== faseActual.current) {
             faseActual.current = d.fase;
@@ -559,7 +552,8 @@ export default function App() {
         } else if (d.estado === 'error') {
           setIsRunning(false);
           setCurrentStep(0);
-          setFeedback({ type: 'err', msg: `Error en la Fase ${d.fase}: ${d.error}` });
+          const aviso = avisoDeError(d);
+          setFeedback({ type: 'err', msg: aviso.msg, tokens: aviso.tokens });
         }
       } catch {
         // el puente puede tardar en responder mientras trabaja: se reintenta en el siguiente ciclo
@@ -714,7 +708,7 @@ export default function App() {
       faseActual.current = 1;
       setInicioFase(inicioRef.current);
       setInicioRuta(inicioRef.current);
-      setSegundos(0);
+      setDescarga(null);
       setResultado(null);
       setCriterio({});
       setCurrentStep(1);
@@ -891,7 +885,7 @@ export default function App() {
                 }}
               >
                 {isRunning ? <Girador size={16} color="var(--c-020617)" /> : <Play size={16} />}
-                <span>{isRunning ? `Ejecutando... (${segundos} s)` : rutaSel ? `Ejecutar ${rutaSel.GO_ID}` : 'Elige una ruta'}</span>
+                <span>{isRunning ? 'Ejecutando...' : rutaSel ? `Ejecutar ${rutaSel.GO_ID}` : 'Elige una ruta'}</span>
               </button>
             </div>
           </div>
@@ -951,6 +945,7 @@ export default function App() {
               inicioFase={inicioFase}
               nombreFase={PASOS.find((s) => s.step === currentStep)?.title.split('· ')[1] || ''}
               totalFinal={resultado ? resultado.tiempos.fase1 + resultado.tiempos.fase2 + resultado.tiempos.fase3 : null}
+              estimacion={isRunning ? textoEstimacion(descarga) : null}
             />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
               {PASOS.map((s) => {
@@ -1305,7 +1300,7 @@ export default function App() {
               </div>
               <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)', lineHeight: 1.5 }}>
                 Se ejecutan seguidas las tres fases: ingesta (GO y abstracts de PubMed), inferencia con Gemini (gpt-oss solo si Gemini falla) y Net Pathway Score.
-                Con las cachés tarda unos segundos; en frío, unos 2–3 minutos. Las respuestas ya registradas no se vuelven a pedir al LLM.
+                Si la ruta ya se ejecutó antes, tarda unos segundos. La primera vez descarga sus artículos y tarda varios minutos, según los genes y lo rápido que responda Europe PMC (unos 10 min con 18 genes); mientras, la barra enseña cuánto falta. Las respuestas ya registradas no se vuelven a pedir al LLM.
               </div>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '18px' }}>

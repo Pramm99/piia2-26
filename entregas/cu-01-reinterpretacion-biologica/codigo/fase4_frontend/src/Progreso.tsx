@@ -35,9 +35,10 @@ interface Props {
   inicioFase: number; // ms en que el puente informó de la fase en curso
   nombreFase: string;
   totalFinal: number | null; // segundos que midió el puente, al terminar
+  estimacion?: string | null; // lo que falta de la descarga en curso (src/estimacion.ts)
 }
 
-export default function Progreso({ fase, corriendo, inicio, inicioFase, nombreFase, totalFinal }: Props) {
+export default function Progreso({ fase, corriendo, inicio, inicioFase, nombreFase, totalFinal, estimacion }: Props) {
   const [ahora, setAhora] = useState(inicio);
   useEffect(() => {
     if (!corriendo) return;
@@ -60,7 +61,7 @@ export default function Progreso({ fase, corriendo, inicio, inicioFase, nombreFa
               {terminado ? 'Ruta ejecutada' : `Fase ${fase} de 3 · ${nombreFase}`}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--c-64748b)' }}>
-              {terminado ? 'Fases 1, 2 y 3 completadas' : `Esta fase lleva ${reloj(enFase)}`}
+              {terminado ? 'Fases 1, 2 y 3 completadas' : estimacion ? `${estimacion} (aproximado)` : `Esta fase lleva ${reloj(enFase)}`}
             </div>
           </div>
         </div>

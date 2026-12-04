@@ -58,6 +58,7 @@ sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 import config as f1_config  # noqa: E402
 import cruce_gaf  # noqa: E402
 import entrada_excel  # noqa: E402
+import red as f1_red  # noqa: E402
 import main as f1_main  # noqa: E402
 import salida as f1_salida  # noqa: E402
 from estudio import CELULAS_DISPONIBLES, Estudio, con_celula  # noqa: E402
@@ -276,6 +277,33 @@ def _fase2(carpeta: Path, excel_f1: Path) -> Tuple[Path, dict]:
                        "agotados": {MODELOS[n].proveedor: m for n, m in resumen.motivos.items()}}
 
 
+# Por qué dejó de responder cada proveedor (los motivos de _fase2), en palabras de quien usa el programa
+NOMBRES_LLM = {"gemini": "Gemini", "groq": "Groq"}
+MOTIVOS_LLM = {"cupo": "sin cupo diario en todas sus claves", "clave": "su clave no es válida",
+               "sin_clave": "no tiene ninguna clave", "fallo": "no responde (servicio o red caídos)"}
+
+
+class SinLLM(RuntimeError):
+    """Alguna pregunta se quedó sin respuesta porque no se pudo acceder al LLM: la ruta no se da por buena."""
+
+
+def mensaje_sin_llm(llm: dict) -> str:
+    n, agotados = llm["pendientes"], llm.get("agotados") or {}
+    preguntas = "1 pregunta se quedó" if n == 1 else f"{n} preguntas se quedaron"
+    motivos = [agotados.get(p) for p in NOMBRES_LLM]
+    if all(m == "sin_clave" for m in motivos):
+        causa = (" porque no hay ninguna clave de Gemini ni de Groq. Añade una (son gratis) en ⚙ → token-api y vuelve "
+                 "a ejecutar la ruta.")
+    elif all(m in ("cupo", "sin_clave") for m in motivos):
+        causa = (" porque se ha acabado el límite diario de llamadas de tus claves. Añade la clave de otra cuenta en "
+                 "⚙ → token-api o espera al día siguiente, y vuelve a ejecutar la ruta.")
+    else:
+        detalle = "; ".join(f"{NOMBRES_LLM.get(p, p)}: {MOTIVOS_LLM.get(m, m)}" for p, m in agotados.items())
+        causa = (f" ({detalle})." if detalle else ".") + " Revisa las claves en ⚙ → token-api o vuelve a intentarlo más tarde."
+    return (f"No se pudo ejecutar la ruta correctamente: no se pudo acceder al modelo de lenguaje y {preguntas} sin "
+            f"respuesta{causa} Lo ya respondido queda guardado: al repetirla solo se pregunta lo que falta.")
+
+
 ESTUDIO_BASE = f3_config.ESTUDIO  # el de codigo/estudio.json
 
 
@@ -468,23 +496,42 @@ def detalle(excel_f1: Path, excel_f2: Path, pares: pd.DataFrame, go_id: str):
     return genes, resumen
 
 
+def _avance_descarga(etapa: str, hechos: int, total: int, segundos: float):
+    """Avance de una descarga larga de la Fase 1 en _estado, con lo que falta al ritmo de hasta ahora: la interfaz
+    lo enseña como estimación del tiempo."""
+    quedan = round(segundos * (total - hechos) / hechos) if hechos else None
+    _actualizar(descarga={"etapa": etapa, "hechos": hechos, "total": total, "quedan_s": quedan})
+
+
+def _sin_descarga():
+    with _cerrojo:
+        _estado.pop("descarga", None)
+
+
 def ejecutar_ruta(ruta: dict):
     """Fases 1 -> 2 -> 3 para una ruta; el progreso y el resultado quedan en _estado."""
     carpeta = DIR_SALIDAS / ruta["GO_ID"].replace(":", "_")
     carpeta.mkdir(parents=True, exist_ok=True)
     tiempos = {}
+    f1_red.al_avanzar = _avance_descarga
     try:
         e = preparar_estudio(carpeta, ruta.get("Celula", ""), ruta.get("Log2FC"))
         with _con_estudio(e):
             t0 = time.time()
             _actualizar(fase=1)
-            excel_f1 = _fase1(carpeta, ruta)
+            try:
+                excel_f1 = _fase1(carpeta, ruta)
+            finally:
+                f1_red.al_avanzar = None
+                _sin_descarga()
             tiempos["fase1"] = round(time.time() - t0)
 
             t0 = time.time()
             _actualizar(fase=2)
             excel_f2, llm = _fase2(carpeta, excel_f1)
             tiempos["fase2"] = round(time.time() - t0)
+            if llm["pendientes"]:  # sin todas las respuestas, el veredicto no sería el de la ruta
+                raise SinLLM(mensaje_sin_llm(llm))
 
             t0 = time.time()
             _actualizar(fase=3)
@@ -506,6 +553,8 @@ def ejecutar_ruta(ruta: dict):
             "nombre_excel": f"fase3_scoring_{carpeta.name}.xlsx",
         }
         _actualizar(estado="terminado", fase=4, resultado=resultado)
+    except SinLLM as exc:
+        _actualizar(estado="error", error=str(exc), sin_llm=True)
     except Exception as exc:
         traceback.print_exc()
         _actualizar(estado="error", error=f"{type(exc).__name__}: {exc}")

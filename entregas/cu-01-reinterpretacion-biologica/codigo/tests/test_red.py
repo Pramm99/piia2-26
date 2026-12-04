@@ -121,3 +121,15 @@ def test_sin_fecha_usa_la_del_fichero(tmp_path, monkeypatch):
     assert (tmp_path / "go-basic.obo.fecha").read_text(encoding="utf-8") == "2026-10-26"
     red.descargar_archivo("https://ejemplo/obo", str(destino), 60, hoy=date(2026, 12, 24))  # 59 días
     assert urls == []
+
+
+def test_progreso_avisa_al_puente_de_cada_avance(monkeypatch):
+    """La interfaz enseña cuánto falta de las descargas largas: Progreso llama a red.al_avanzar en cada avance."""
+    avisos = []
+    monkeypatch.setattr(red, "al_avanzar", lambda *a: avisos.append(a))
+    reloj = iter([0, 4, 10])
+    monkeypatch.setattr(red.time, "monotonic", lambda: next(reloj))
+    p = red.Progreso("Europe PMC (abstracts)", 100)
+    p.avanzar(40)
+    p.avanzar(100)
+    assert avisos == [("Europe PMC (abstracts)", 40, 100, 4), ("Europe PMC (abstracts)", 100, 100, 10)]
