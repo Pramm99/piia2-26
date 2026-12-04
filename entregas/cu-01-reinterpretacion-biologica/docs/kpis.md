@@ -134,7 +134,9 @@ lo aceptó:
   reintentadas). Fase 3: 1 s. Memoria máxima: 782 MB (Fase 1, al cargar el GAF).
 - **Con cachés:** `ejecutar_ruta` del puente, lo mismo que hace la interfaz, con las cachés y el registro del LLM ya
   hechos. Tres ejecuciones seguidas de 8,2, 7,5 y 7,5 s, sin ninguna llamada al LLM (41 respuestas reutilizadas del
-  registro) y con el mismo resultado que la referencia: NPS 0,455, `activada`.
+  registro) y con el mismo resultado que la referencia: NPS 0,455, `activada`. Vale mientras las cachés no caducan
+  (60 días por defecto, [spec](../specs/caducidad-caches.md)); pasado ese plazo, la Fase 1 vuelve a buscar los
+  artículos y la ruta tarda como en frío.
 - **Frente a la persona:** unas 12 veces más rápido en frío y unas 900 veces con cachés.
 
 **Resultado de la ejecución en frío.** Como el LLM no es determinista (ver «Estabilidad del resultado»), el sistema no

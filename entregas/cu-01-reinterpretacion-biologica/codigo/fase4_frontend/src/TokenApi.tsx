@@ -1,6 +1,6 @@
 // Rueda de ajustes de la cabecera y panel «token-api»: las claves de Gemini y de Groq que usa la Fase 2, y la clave
-// y el correo de NCBI que usa la Fase 1. El puente las guarda en codigo/.env (no se sube a GitHub) y de las claves
-// solo devuelve sus primeras y últimas letras.
+// y el correo de NCBI que usa la Fase 1, y los días que valen las cachés de artículos. El puente lo guarda en
+// codigo/.env (no se sube a GitHub) y de las claves solo devuelve sus primeras y últimas letras.
 import React, { useEffect, useRef, useState } from 'react';
 import { KeyRound, Loader2, Settings, Trash2, X } from 'lucide-react';
 import { mensaje, NOMBRE_PROVEEDOR } from './comun';
@@ -19,6 +19,15 @@ export interface EstadoNcbi {
   email: string | null;
   clave_de_entorno: boolean;
   email_de_entorno: boolean;
+}
+
+// Caducidad de las cachés de artículos (specs/caducidad-caches.md)
+export interface EstadoCache {
+  dias: number;
+  defecto: number;
+  min: number;
+  max: number;
+  de_entorno: boolean;
 }
 
 // Para qué sirve cada API y dónde se saca la clave (gratis en las tres)
@@ -111,6 +120,8 @@ export function MenuAjustes({ onTokenApi }: { onTokenApi: () => void }) {
 export function PanelTokens({ api, onCerrar }: { api: string; onCerrar: () => void }) {
   const [proveedores, setProveedores] = useState<ProveedorClaves[] | null>(null);
   const [ncbi, setNcbi] = useState<EstadoNcbi | null>(null);
+  const [cache, setCache] = useState<EstadoCache | null>(null);
+  const [dias, setDias] = useState('');
   const [nuevas, setNuevas] = useState<Record<string, string>>({});
   const [ocupado, setOcupado] = useState<string | null>(null); // proveedor con una petición en curso
   const [porQuitar, setPorQuitar] = useState<string | null>(null); // «proveedor:indice» a la espera de confirmar
@@ -125,6 +136,7 @@ export function PanelTokens({ api, onCerrar }: { api: string; onCerrar: () => vo
         if (!res.ok || !d.ok) throw new Error(d.error || 'El puente no devolvió las claves');
         setProveedores(d.proveedores);
         setNcbi(d.ncbi || null);
+        setCache(d.cache || null);
       } catch (err) {
         setError(`No se pudieron leer las claves: ${mensaje(err)}. ¿Está en marcha api_puente.py?`);
       }
@@ -148,6 +160,7 @@ export function PanelTokens({ api, onCerrar }: { api: string; onCerrar: () => vo
       if (!res.ok || !d.ok) throw new Error(d.error || 'No se pudo guardar');
       setProveedores(d.proveedores);
       setNcbi(d.ncbi || null);
+      setCache(d.cache || null);
       setAviso(d.ejecutando ? `${hecho} Hay una ruta en marcha: el cambio vale desde la siguiente ejecución.` : hecho);
       return true;
     } catch (err) {
@@ -165,6 +178,12 @@ export function PanelTokens({ api, onCerrar }: { api: string; onCerrar: () => vo
     if (await cambiar(p.id, { accion: 'anadir', clave }, `Clave de ${NOMBRE_PROVEEDOR[p.id] || p.id} añadida.`)) {
       setNuevas((n) => ({ ...n, [p.id]: '' }));
     }
+  };
+
+  const guardarDias = async () => {
+    const n = Number(dias);
+    if (!Number.isInteger(n)) return;
+    if (await cambiar('cache', { accion: 'guardar', dias: n }, `Caducidad guardada: ${n} días.`)) setDias('');
   };
 
   // NCBI: una sola clave y un correo; guardar sustituye el que hubiera
@@ -352,6 +371,51 @@ export function PanelTokens({ api, onCerrar }: { api: string; onCerrar: () => vo
             <ParaQue id="ncbi" />
             {filaNcbi('clave')}
             {filaNcbi('email')}
+          </section>
+        )}
+
+        {cache && (
+          <section style={{ borderRadius: '10px', border: '1px solid var(--c-1e293b)', backgroundColor: 'var(--c-020617)', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '6px' }}>
+              <span style={{ fontSize: '14px', fontWeight: 'bold' }}>Caducidad de los artículos</span>
+              <span style={{ fontSize: '11px', color: 'var(--c-94a3b8)' }}>Fase 1 · {cache.defecto} días por defecto</span>
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)', lineHeight: 1.5 }}>
+              Las búsquedas de artículos (Europe PMC, gene2pubmed y GeneRIF) y las anotaciones de Gene Ontology se vuelven a descargar cuando tienen más de <strong>{cache.dias} días</strong>, por si han salido artículos nuevos. Las respuestas del modelo de lenguaje no caducan: si el abstract no cambia, se reutilizan.
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--c-fbbf24)', lineHeight: 1.5 }}>
+              Cambiarlo es bajo tu responsabilidad. Con más días, el resultado puede no incluir los artículos más recientes. Con menos, cada ruta tarda más (unos 10 min en vez de segundos) y pide clave del modelo de lenguaje para los artículos nuevos.
+            </div>
+            {cache.de_entorno && (
+              <div style={{ fontSize: '11px', color: 'var(--c-fbbf24)' }}>
+                DIAS_CACHE está en las variables de entorno del sistema, que mandan sobre codigo/.env: quítala de ahí para cambiarla desde aquí.
+              </div>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                guardarDias();
+              }}
+              style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <input
+                type="number"
+                min={cache.min}
+                max={cache.max}
+                step={1}
+                disabled={cache.de_entorno || ocupado !== null}
+                value={dias}
+                onChange={(e) => setDias(e.target.value)}
+                placeholder={String(cache.dias)}
+                aria-label="Días que valen las cachés de artículos"
+                style={{ ...campoTexto, flex: '0 0 110px' }}
+              />
+              <span style={{ fontSize: '12px', color: 'var(--c-94a3b8)' }}>días (de {cache.min} a {cache.max})</span>
+              <button type="submit" disabled={cache.de_entorno || ocupado !== null || !dias.trim()} style={{ ...botonMenu, opacity: cache.de_entorno || ocupado !== null || !dias.trim() ? 0.5 : 1 }}>
+                {ocupado === 'cache' ? <Loader2 size={14} className="animate-spin" /> : null}
+                Guardar
+              </button>
+            </form>
           </section>
         )}
       </div>

@@ -1,6 +1,8 @@
 """Búsqueda dirigida en Europe PMC: artículos de PubMed cuyo título o abstract nombran el gen y la ruta."""
 import time
 
+import requests
+
 from config import (EPMC_BUSQUEDAS_CACHE, EPMC_FRASES_POR_CONSULTA, EPMC_RESULTADOS_POR_CONSULTA,
                     EPMC_SEARCH_POST)
 from fuentes.cache import cargar_json, guardar_json
@@ -21,7 +23,7 @@ def construir_consultas(nombres_gen, frases_ruta):
 
 def buscar(consultas, destino=EPMC_BUSQUEDAS_CACHE):
     """{consulta: [PMIDs más relevantes]}, con caché en disco (una petición por consulta nueva)."""
-    cache = cargar_json(destino)
+    cache = cargar_json(destino, caduca=True)
     pendientes = [q for q in dict.fromkeys(consultas) if q not in cache]
     if pendientes:
         print(f"📥 Europe PMC: {len(pendientes)} búsquedas dirigidas ...")
@@ -34,11 +36,14 @@ def buscar(consultas, destino=EPMC_BUSQUEDAS_CACHE):
                 r.raise_for_status()
                 cache[q] = [str(a["pmid"]) for a in r.json().get("resultList", {}).get("result", [])
                             if a.get("pmid")]
+            except requests.exceptions.ConnectionError:
+                guardar_json(cache, destino, caduca=True)  # sin red: lo ya descargado no se pierde
+                raise
             except Exception as e:
                 print(f"⚠️ Europe PMC: {e}")  # no se cachea: se reintentará en la próxima ejecución
             if i % 100 == 0:
-                guardar_json(cache, destino)
+                guardar_json(cache, destino, caduca=True)
             progreso.avanzar(i)
             time.sleep(0.1)
-        guardar_json(cache, destino)
+        guardar_json(cache, destino, caduca=True)
     return {q: cache.get(q, []) for q in consultas}

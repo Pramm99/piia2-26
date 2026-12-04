@@ -58,6 +58,33 @@ def ncbi():
     puente y valen desde la siguiente ejecución. Las dos constantes de arriba son el valor al importar."""
     return _env("NCBI_EMAIL"), _env("NCBI_API_KEY")
 
+
+# --- Caducidad de las cachés de artículos (specs/caducidad-caches.md) ---
+# Las búsquedas de artículos (Europe PMC, gene2pubmed, GeneRIF) y los ficheros de GO se vuelven a descargar
+# cuando tienen más de DIAS_CACHE días, por si han salido artículos nuevos. Se cambia en ⚙ → token-api.
+DIAS_CACHE_DEFECTO = 60
+DIAS_CACHE_MIN, DIAS_CACHE_MAX = 1, 365
+MENSAJE_SIN_CONEXION = ("Sin conexión a internet: esta ruta necesita artículos que no están en la caché o que "
+                        "tienen más de {dias} días. Conéctate o sube los días en ⚙ → token-api.")
+
+
+def dias_validos(valor):
+    """El número de días si `valor` es un entero (o un texto con un entero) entre DIAS_CACHE_MIN y DIAS_CACHE_MAX;
+    si no, None."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, str)):
+        return None
+    try:
+        dias = int(valor)
+    except ValueError:
+        return None
+    return dias if DIAS_CACHE_MIN <= dias <= DIAS_CACHE_MAX else None
+
+
+def dias_cache():
+    """DIAS_CACHE leído en el momento (la interfaz lo cambia sin reiniciar el puente); si no es válido, el valor
+    por defecto."""
+    return dias_validos(_env("DIAS_CACHE") or "") or DIAS_CACHE_DEFECTO
+
 # --- Filtro de inmunoglobulinas (lista HGNC, se descarga una vez) ---
 HGNC_IG_FILE = os.path.join(DIR_DATA, "hgnc_inmunoglobulinas.json")
 HGNC_IG_URL = 'https://rest.genenames.org/search/locus_type/"immunoglobulin gene"'

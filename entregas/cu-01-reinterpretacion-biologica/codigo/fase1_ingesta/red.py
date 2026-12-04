@@ -1,6 +1,7 @@
 """Utilidades de red: sesión con reintentos, descarga atómica de ficheros y aviso de progreso."""
 import os
 import time
+from datetime import date
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -18,10 +19,34 @@ def configurar_sesion():
     return s
 
 
-def descargar_archivo(url, destino):
-    """Descarga atómica: si se corta, no queda un archivo corrupto dando falsos positivos."""
-    if os.path.exists(destino):
+def _fichero_fecha(destino):
+    return destino + ".fecha"
+
+
+def asegurar_fecha(destino):
+    """Crea `<destino>.fecha` con la fecha de modificación si falta o no es una fecha. Lo usa también el
+    empaquetado: al instalar, los ficheros se descomprimen con la fecha del día."""
+    if not os.path.exists(destino):
         return
+    try:
+        with open(_fichero_fecha(destino), encoding="utf-8") as f:
+            date.fromisoformat(f.read().strip())
+    except (OSError, ValueError):
+        with open(_fichero_fecha(destino), "w", encoding="utf-8") as f:
+            f.write(date.fromtimestamp(os.path.getmtime(destino)).isoformat())
+
+
+def descargar_archivo(url, destino, dias=None, hoy=None):
+    """Descarga atómica: si se corta, no queda un archivo corrupto dando falsos positivos. Con `dias`, también
+    se vuelve a descargar si la descarga anterior (`<destino>.fecha`) tiene más de `dias` días."""
+    hoy = hoy or date.today()
+    if os.path.exists(destino):
+        if dias is None:
+            return
+        asegurar_fecha(destino)
+        with open(_fichero_fecha(destino), encoding="utf-8") as f:
+            if (hoy - date.fromisoformat(f.read().strip())).days <= dias:
+                return
     os.makedirs(os.path.dirname(destino) or ".", exist_ok=True)
     print(f"📥 Descargando {url} ...")
     tmp = destino + ".tmp"
@@ -31,6 +56,8 @@ def descargar_archivo(url, destino):
             for chunk in r.iter_content(chunk_size=1 << 16):
                 f.write(chunk)
     os.replace(tmp, destino)
+    with open(_fichero_fecha(destino), "w", encoding="utf-8") as f:
+        f.write(hoy.isoformat())
 
 
 def _mmss(segundos):

@@ -140,6 +140,7 @@ Para garantizar la entrega en plazo y la robustez del sistema, el proyecto sigue
   | [`benchmark-gold-set.md`](specs/benchmark-gold-set.md) | Gold set etiquetado a ciegas y benchmark de modelos. |
   | [`scoring-net-pathway-score.md`](specs/scoring-net-pathway-score.md) | Agregación de los artículos de cada par y *Net Pathway Score* de cada ruta (Fase 3). |
   | [`frontend-ejecucion-ruta.md`](specs/frontend-ejecucion-ruta.md) | Interfaz web que ejecuta una ruta entera, la explica en lenguaje llano y acumula los resultados en un Excel (Fase 4). |
+  | [`caducidad-caches.md`](specs/caducidad-caches.md) | Caducidad de las cachés de artículos y de GO (60 días por defecto, configurable en ⚙). |
 
 - **Limitaciones conocidas:** [`docs/limitacion-pares-sin-abstract.md`](docs/limitacion-pares-sin-abstract.md) (pares gen–ruta sin ningún _abstract_).
 - **Interfaz web (Fase 4):** [`codigo/fase4_frontend/instrucciones_uso_frontend.md`](codigo/fase4_frontend/instrucciones_uso_frontend.md) (arranque, uso, Excel de resultados y criterio experto).
@@ -174,7 +175,8 @@ entregas/cu-01-reinterpretacion-biologica/
 │   ├── inferencia-llm.md
 │   ├── benchmark-gold-set.md
 │   ├── scoring-net-pathway-score.md
-│   └── frontend-ejecucion-ruta.md
+│   ├── frontend-ejecucion-ruta.md
+│   └── caducidad-caches.md
 │
 ├── docs/                          # Limitaciones documentadas (limitacion-pares-sin-abstract.md), KPIs (kpis.md), plantillas de issue (plantillas-issue/)
 │                                  #   y análisis de las dos arquitecturas candidatas (planes-viables/opcion-a.md y opcion-b.md; ADR-001).

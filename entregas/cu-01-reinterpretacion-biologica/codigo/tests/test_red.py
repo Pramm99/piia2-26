@@ -83,3 +83,41 @@ def test_progreso_no_avisa_en_una_descarga_corta(monkeypatch, capsys):
     for hechos in (100, 200, 300):
         p.avanzar(hechos)
     assert capsys.readouterr().out == ""
+
+
+def test_descarga_otra_vez_si_caduco(tmp_path, monkeypatch):
+    from datetime import date
+    urls = []
+    monkeypatch.setattr(red.requests, "get", lambda url, **k: urls.append(url) or _Descarga([b"nuevo"]))
+    destino = tmp_path / "goa_human.gaf.gz"
+    destino.write_bytes(b"viejo")
+    (tmp_path / "goa_human.gaf.gz.fecha").write_text("2026-10-01", encoding="utf-8")
+    red.descargar_archivo("https://ejemplo/goa", str(destino), 60, hoy=date(2026, 12, 4))  # 64 días
+    assert urls == ["https://ejemplo/goa"] and destino.read_bytes() == b"nuevo"
+    assert (tmp_path / "goa_human.gaf.gz.fecha").read_text(encoding="utf-8") == "2026-12-04"
+
+
+def test_no_descarga_si_es_reciente(tmp_path, monkeypatch):
+    from datetime import date
+    urls = []
+    monkeypatch.setattr(red.requests, "get", lambda url, **k: urls.append(url) or _Descarga([b"nuevo"]))
+    destino = tmp_path / "go-basic.obo"
+    destino.write_bytes(b"viejo")
+    (tmp_path / "go-basic.obo.fecha").write_text("2026-11-20", encoding="utf-8")
+    red.descargar_archivo("https://ejemplo/obo", str(destino), 60, hoy=date(2026, 12, 4))
+    assert urls == [] and destino.read_bytes() == b"viejo"
+
+
+def test_sin_fecha_usa_la_del_fichero(tmp_path, monkeypatch):
+    import os
+    from datetime import date, datetime
+    urls = []
+    monkeypatch.setattr(red.requests, "get", lambda url, **k: urls.append(url) or _Descarga([b"nuevo"]))
+    destino = tmp_path / "go-basic.obo"
+    destino.write_bytes(b"viejo")
+    t = datetime(2026, 10, 26, 12).timestamp()
+    os.utime(destino, (t, t))
+    red.asegurar_fecha(str(destino))
+    assert (tmp_path / "go-basic.obo.fecha").read_text(encoding="utf-8") == "2026-10-26"
+    red.descargar_archivo("https://ejemplo/obo", str(destino), 60, hoy=date(2026, 12, 24))  # 59 días
+    assert urls == []

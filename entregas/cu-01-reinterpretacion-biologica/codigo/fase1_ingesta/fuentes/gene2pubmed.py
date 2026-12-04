@@ -33,7 +33,7 @@ def _entrez(sesion, genes):
 def articulos(consultas, destino=GENE2PUBMED_CACHE):
     """{(gen, consulta): [PMIDs, del más reciente al más antiguo]} con caché en disco: una petición elink por par
     (gen, consulta) la primera vez."""
-    cache = cargar_json(destino)
+    cache = cargar_json(destino, caduca=True)
     clave = lambda g, c: f"{g}|{c}"
     pendientes = sorted({(g, c) for g, c in consultas if clave(g, c) not in cache})
     if pendientes:
@@ -59,6 +59,6 @@ def articulos(consultas, destino=GENE2PUBMED_CACHE):
                 time.sleep(pausa)
             cache[clave(g, c)] = sorted(pmids, key=int, reverse=True)
             if i % 50 == 0:
-                guardar_json(cache, destino)
-        guardar_json(cache, destino)
+                guardar_json(cache, destino, caduca=True)
+        guardar_json(cache, destino, caduca=True)
     return {(g, c): cache[clave(g, c)] for g, c in consultas}

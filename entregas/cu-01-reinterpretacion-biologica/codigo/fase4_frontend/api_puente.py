@@ -55,6 +55,7 @@ sys.path.insert(0, str(CODIGO_DIR / "fase1_ingesta"))  # la Fase 1 usa imports p
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
+import config as f1_config  # noqa: E402
 import cruce_gaf  # noqa: E402
 import entrada_excel  # noqa: E402
 import main as f1_main  # noqa: E402
@@ -133,6 +134,9 @@ def cambiar_claves(datos: dict) -> list:
     if proveedor == "ncbi":
         cambiar_ncbi(datos)
         return estado_claves()
+    if proveedor == "cache":
+        cambiar_cache(datos)
+        return estado_claves()
     if proveedor not in _proveedores():
         raise ValueError(f"Proveedor no válido: {proveedor!r}")
     var = _proveedores()[proveedor][0].var_clave
@@ -202,6 +206,30 @@ def cambiar_ncbi(datos: dict) -> dict:
     with _cerrojo_claves:
         guardar_claves(var, nuevo)
     return estado_ncbi()
+
+
+def estado_cache() -> dict:
+    """Días que valen las búsquedas de artículos y los ficheros de GO antes de volver a descargarse
+    (specs/caducidad-caches.md)."""
+    return {"dias": f1_config.dias_validos(_valor_env("DIAS_CACHE")) or f1_config.DIAS_CACHE_DEFECTO,
+            "defecto": f1_config.DIAS_CACHE_DEFECTO, "min": f1_config.DIAS_CACHE_MIN,
+            "max": f1_config.DIAS_CACHE_MAX, "de_entorno": bool(os.environ.get("DIAS_CACHE"))}
+
+
+def cambiar_cache(datos: dict) -> dict:
+    """{"accion": "guardar", "dias": n}. Cambiarlo es responsabilidad de quien usa el programa: la interfaz se lo
+    avisa. ValueError si no se puede."""
+    if datos.get("accion") != "guardar":
+        raise ValueError(f"Acción no válida: {datos.get('accion')!r}")
+    dias = f1_config.dias_validos(datos.get("dias"))
+    if dias is None:
+        raise ValueError(f"Pon un número de días entre {f1_config.DIAS_CACHE_MIN} y {f1_config.DIAS_CACHE_MAX}.")
+    if os.environ.get("DIAS_CACHE"):
+        raise ValueError("DIAS_CACHE está en las variables de entorno del sistema, que mandan sobre codigo/.env: "
+                         "quítala de ahí para cambiarla desde aquí.")
+    with _cerrojo_claves:
+        guardar_claves("DIAS_CACHE", [str(dias)])
+    return estado_cache()
 
 
 def _fase1(carpeta: Path, ruta: dict) -> Path:
@@ -526,7 +554,8 @@ class ManejadorPuente(BaseHTTPRequestHandler):
             self._responder_json(403, {"ok": False, "error": "Las claves solo se gestionan desde la interfaz local."})
             return
         if not post:
-            self._responder_json(200, {"ok": True, "proveedores": estado_claves(), "ncbi": estado_ncbi()})
+            self._responder_json(200, {"ok": True, "proveedores": estado_claves(), "ncbi": estado_ncbi(),
+                                       "cache": estado_cache()})
             return
         try:
             datos = self._leer_json()
@@ -543,7 +572,7 @@ class ManejadorPuente(BaseHTTPRequestHandler):
         with _cerrojo:
             ejecutando = _estado.get("estado") == "ejecutando"
         self._responder_json(200, {"ok": True, "proveedores": proveedores, "ncbi": estado_ncbi(),
-                                   "ejecutando": ejecutando})
+                                   "cache": estado_cache(), "ejecutando": ejecutando})
 
     def do_GET(self):
         if self.path == "/claves":

@@ -13,7 +13,7 @@ VACIO = {"Nombre": "", "Alias": [], "GeneRIF": []}
 
 def datos_mygene(genes, destino=MYGENE_CACHE):
     """{gen: {Nombre, Alias, GeneRIF: [{PMID, Texto}]}} para símbolos humanos, con caché en disco."""
-    cache = cargar_json(destino)
+    cache = cargar_json(destino, caduca=True)
     pendientes = sorted(set(genes) - set(cache))
     if pendientes:
         print(f"📥 Consultando GeneRIF (MyGene.info) para {len(pendientes)} genes ...")
@@ -37,5 +37,5 @@ def datos_mygene(genes, destino=MYGENE_CACHE):
                     "GeneRIF": [{"PMID": str(x["pubmed"]), "Texto": x.get("text", "")}
                                 for x in rifs if x.get("pubmed")],
                 }
-        guardar_json(cache, destino)
+        guardar_json(cache, destino, caduca=True)
     return {g: cache.get(g, VACIO) for g in genes}

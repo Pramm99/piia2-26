@@ -75,6 +75,12 @@ la papelera lo quita. De NCBI (PubMed) se descargan los artículos y abstracts d
 ella va a 10 peticiones por segundo en vez de 3. El correo es el contacto que NCBI pide a quien usa su servicio. Cada
 apartado dice para qué sirve esa API y enlaza a la página donde se saca la clave gratis.
 
+Al final está **Caducidad de los artículos**: las búsquedas de artículos (Europe PMC, gene2pubmed y GeneRIF) y los
+ficheros de Gene Ontology se vuelven a descargar cuando tienen más de ese número de días (60 por defecto, de 1 a 365),
+por si han salido artículos nuevos. Cambiarlo es bajo tu responsabilidad: con más días pueden faltar artículos
+recientes; con menos, cada ruta tarda más (unos 10 min) y pide clave del LLM para los artículos nuevos. Las respuestas
+del LLM no caducan. Sin internet, una ruta que necesita descargar algo para con un aviso.
+
 Se guardan en `codigo/.env` y valen desde la siguiente ejecución; el panel solo enseña las primeras y últimas letras
 de cada clave.
 
@@ -132,7 +138,7 @@ de cada clave.
   siguiente; si no queda ninguna, las preguntas quedan `pendiente` y la interfaz lo avisa: basta con añadir otra clave
   o volver a ejecutar la ruta al día siguiente.
 * **Claves** (`GET` y `POST /claves`): lista enmascaradas, añade y quita las claves de ⚙ → token-api en
-  `codigo/.env` (Gemini y Groq, y la clave y el correo de NCBI). Solo acepta peticiones desde la propia interfaz (localhost).
+  `codigo/.env` (Gemini y Groq, la clave y el correo de NCBI y los días de caducidad, `DIAS_CACHE`). Solo acepta peticiones desde la propia interfaz (localhost).
 * **Fase 3** con la tabla de log2FC de CIMUS si existe.
 * **«Tu criterio»** (`POST /criterio`): recalcula la Fase 3 de la ruta con los signos cambiados a mano, sin llamar al
   LLM, y escribe `fase3_scoring_criterio.xlsx` en su carpeta; `fase3_scoring.xlsx` sigue siendo el automático.

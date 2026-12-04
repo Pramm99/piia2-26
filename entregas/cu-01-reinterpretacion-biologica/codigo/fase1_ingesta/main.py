@@ -13,10 +13,11 @@
   9. salida          -> embudo por consola y Excel final
 """
 import pandas as pd
+import requests
 
 import salida
 from abstracts import descargar_abstracts
-from config import GAF_FILE, GAF_URL, OBO_FILE, OBO_URL
+from config import GAF_FILE, GAF_URL, MENSAJE_SIN_CONEXION, OBO_FILE, OBO_URL, dias_cache
 from cruce_gaf import cruzar_con_gaf
 from entrada_excel import cargar_entrada, leer_entrada
 from grafo_go import cargar_go, cargar_sinonimos, construir_desc_map
@@ -27,10 +28,19 @@ from red import descargar_archivo
 
 
 def ejecutar_fase_1():
+    """Sin red, si la ruta necesita descargar algo (datos nuevos o de más de DIAS_CACHE días), para con un
+    mensaje claro en vez de seguir con menos artículos."""
+    try:
+        _ejecutar_fase_1()
+    except requests.exceptions.ConnectionError as e:
+        raise RuntimeError(MENSAJE_SIN_CONEXION.format(dias=dias_cache())) from e
+
+
+def _ejecutar_fase_1():
     print("--- INICIANDO FASE 1 ---")
     tablas = leer_entrada()  # valida las columnas antes de cualquier descarga
-    descargar_archivo(OBO_URL, OBO_FILE)
-    descargar_archivo(GAF_URL, GAF_FILE)
+    descargar_archivo(OBO_URL, OBO_FILE, dias_cache())
+    descargar_archivo(GAF_URL, GAF_FILE, dias_cache())
     hijos, alias = cargar_go(OBO_FILE)
 
     df_excel, pares = cargar_entrada(alias, tablas)
