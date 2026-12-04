@@ -84,7 +84,7 @@ Para garantizar la entrega en plazo y la robustez del sistema, el proyecto sigue
   de la ruta, qué aportó cada fase y, por gen, sus artículos con la cita y el peso de cada voto. Una persona experta puede
   corregir en pantalla el signo de un gen («Tu criterio»), que pasa al Excel de la Fase 3 y al Excel de resultados junto
   al resultado automático; ese Excel acumula las rutas ejecutadas. Las claves del LLM se gestionan desde la propia
-  interfaz (⚙ → token-api). Se reparte también como programa de Windows con instalador, sin Python ni Node
+  interfaz (rueda ⚙ → token-api), igual que los días que valen los artículos descargados (⚙ → Caducidad de datos). Se reparte también como programa de Windows con instalador, sin Python ni Node
   ([ADR-006](decisions/adr-006-programa-de-escritorio.md); [instrucciones](codigo/fase4_frontend/instrucciones_uso_frontend.md)).
 
 - **Reproducibilidad:**
