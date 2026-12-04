@@ -30,8 +30,10 @@ CAMPOS_PAR = ("Gen", "Direccion", "Signo_par", "Estado_par", "Origen", "Motivos"
 
 
 def test_pruebas_de_la_interfaz():
-    r = subprocess.run([NODE, "--test", "pruebas/lectura.test.ts", "pruebas/acumulado.test.ts", "pruebas/estudio.test.ts"], cwd=WEB,
-                       capture_output=True, text=True, encoding="utf-8")
+    """Todas las de pruebas/, las mismas que `npm test`: si se añade una, no se queda sin lanzar."""
+    pruebas = sorted(f"pruebas/{f.name}" for f in (WEB / "pruebas").glob("*.test.ts"))
+    assert len(pruebas) >= 6
+    r = subprocess.run([NODE, "--test", *pruebas], cwd=WEB, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stdout + r.stderr
 
 

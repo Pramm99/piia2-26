@@ -8,8 +8,8 @@ Este documento separa tres columnas:
 
 - **Una ruta:** ejecuciones en frío de GO:0072678 *T cell migration* (está en las dos listas de CIMUS), sin ninguna
   caché y solo con acceso a red. Hay dos: la del 2026-11-13 y la del 2026-11-25, esta con el código actual (estudio
-  configurable, #51) en una copia con `codigo/data/` vacía salvo el OBO y el GAF de GO, que se descargan una sola vez y
-  no son de ninguna ruta. Cada fila indica de cuál es.
+  configurable, #51) en una copia con `codigo/data/` vacía salvo el OBO y el GAF de GO, que no dependen de la ruta (se
+  renuevan a los `DIAS_CACHE` días). Cada fila indica de cuál es.
 - **Excel completo:** ejecución de referencia del 2026-11-13 sobre los dos Excels de CIMUS.
 - **A mano:** lo que tendría que hacer una persona para llegar al mismo resultado. El volumen de trabajo es real
   (sale de las mismas ejecuciones), y el tiempo es una estimación con los supuestos indicados. Hay una medida real con

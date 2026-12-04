@@ -23,8 +23,8 @@ python empaquetado/construir.py      # deja empaquetado/salida/Instalar PathwayP
 python empaquetado/iconos.py         # solo si cambia empaquetado/icono.svg (necesita Pillow)
 ```
 
-No lleva cachés de datos: la primera ruta las descarga actualizadas (unos 10 min, con internet). Solo lleva el
-registro de respuestas del LLM, para no volver a pagar las preguntas ya respondidas, y nunca `codigo/.env`. Incluye la tabla de log2FC de CIMUS,
+No lleva cachés de datos: el instalador descarga los de Gene Ontology y la primera ejecución de cada ruta, sus
+artículos (unos 10 min, con internet). Solo lleva el registro de respuestas del LLM, para no volver a pagar las preguntas ya respondidas, y nunca `codigo/.env`. Incluye la tabla de log2FC de CIMUS,
 que no es pública: para repartirlo fuera del equipo, `--sin-datos-cimus`. Cómo está hecho y por qué: ADR-006.
 
 ## 1. Requisitos
@@ -150,18 +150,18 @@ de cada clave.
 * **«Tu criterio»** (`POST /criterio`): recalcula la Fase 3 de la ruta con los signos cambiados a mano, sin llamar al
   LLM, y escribe `fase3_scoring_criterio.xlsx` en su carpeta; `fase3_scoring.xlsx` sigue siendo el automático.
 
-Tarda unos segundos con las cachés y, en frío, de unos 10 a 20 minutos, según lo rápido que responda Europe PMC (`docs/kpis.md`). Solo se ejecuta una ruta a la vez.
+Tarda unos segundos con las cachés y, en frío, entre 2,4 y 22 minutos, según lo rápido que responda Europe PMC (`docs/kpis.md`). Solo se ejecuta una ruta a la vez.
 
 ## 5. Ficheros
 
 | Fichero | Contenido |
 |---|---|
-| `api_puente.py` | Puente HTTP con las Fases 1 → 2 → 3 (`/salud`, `/ejecutar-ruta`, `/estado`), el recálculo de «Tu criterio» (`/criterio`), las claves del LLM (`/claves`) y, si existe `dist/` (`npm run build`), la interfaz compilada en `/`. |
+| `api_puente.py` | Puente HTTP con las Fases 1 → 2 → 3 (`/salud`, `/ejecutar-ruta`, `/estado`), el estudio (`/estudio`), el recálculo de «Tu criterio» (`/criterio`), las claves del LLM (`/claves`) y, si existe `dist/` (`npm run build`), la interfaz compilada en `/`. |
 | `src/App.tsx` | Interfaz: Excels de rutas, elección y ejecución de la ruta, veredicto, tarjetas por fase, tabla de genes y «Tu criterio». |
 | `src/ExcelResultados.tsx` | Excel de resultados que acumula las rutas ejecutadas, con su vista previa. |
 | `src/TokenApi.tsx` | Rueda ⚙ de la cabecera con dos paneles: token-api, para añadir y quitar las claves de Gemini y Groq y la clave y el correo de NCBI, con lo que hace cada API, y Caducidad de datos, con los días que valen los artículos descargados. |
 | `src/Progreso.tsx` | Rueda de carga, barra con el porcentaje (estimado por fases), contador de tiempo de la ejecución y lo que falta de la descarga en curso. |
-| `src/estimacion.ts` | Texto de lo que falta de una descarga larga, con el avance real que da el puente. |
+| `src/estimacion.ts` | Lo que falta de la fase y de la subfase (descargas y llamadas al LLM), con el avance real que da el puente. |
 | `src/arranque.ts` | Al abrir: engancharse a una ruta en marcha y avisar si no hay claves. |
 | `src/faltaLLM.ts` | Ruta con respuestas del LLM que faltan: etiqueta del gen y aviso del veredicto. |
 | `src/comun.ts` | Utilidades compartidas: carga de SheetJS (desde el CDN, para leer y escribir Excel) y formatos. |
@@ -173,7 +173,7 @@ Tarda unos segundos con las cachés y, en frío, de unos 10 a 20 minutos, según
 | `src/Logo.tsx` | Logo de la cabecera: el mismo dibujo que el icono del programa (`codigo/empaquetado/icono.svg`). |
 | `vite.config.ts` | Al compilar, el `index.html` carga el JS y el CSS con un tiempo límite y reintentos (las descargas locales se cortaban a veces con un antivirus). |
 | `public/` | `favicon.ico` e `iconos/`, generados por `codigo/empaquetado/iconos.py`. |
-| `../empaquetado/` | Programa de escritorio e instalador: `lanzador.py`, `instalador.py`, `barra_tareas.py`, `construir.py` e `iconos.py`. |
+| `../empaquetado/` | Programa de escritorio e instalador: `lanzador.py`, `instalador.py`, `barra_tareas.py`, `construir.py`, `comun.py` (nombre, versión y clave del registro) e `iconos.py`. |
 
 Para comprobar el código antes de un commit, desde `codigo/fase4_frontend/`: `npx tsc -b`, `npx eslint src` y `npm test`
 (pruebas de `pruebas/` con node; `python -m pytest` desde `codigo/` también las lanza).

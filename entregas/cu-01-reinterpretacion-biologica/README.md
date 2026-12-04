@@ -46,7 +46,7 @@ Al concluir el proyecto, queremos disponer de un **MVP funcional, reproducible y
 
 - Determine el signo funcional de **cada par gen–ruta** de esas listas (3.172 pares de 224 genes en la ejecución del 2026-11-13), para poder resolver las rutas ambiguas.
 
-- Recupere la evidencia curada de Gene Ontology y los _abstracts_ que la respaldan mediante APIs abiertas y gratuitas, y los procese con dos modelos de lenguaje gratuitos con justificación literal verificada (citas trazables).
+- Recupere la evidencia curada de Gene Ontology y los _abstracts_ que la respaldan mediante APIs abiertas y gratuitas, y los procese con un modelo de lenguaje gratuito (con un segundo que solo responde si el primero falla), con justificación literal verificada (citas trazables).
 
 - Genere un _score_ neto de ruta mecanístico que resuelva, para cada ruta, si los genes implicados la activan o la inhiben en conjunto.
 
