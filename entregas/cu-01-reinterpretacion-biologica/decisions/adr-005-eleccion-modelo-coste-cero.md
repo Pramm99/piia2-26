@@ -6,7 +6,7 @@ state: Aceptado (candidatos actualizados el 2026-11-08; modelo principal decidid
 # ADR 005 - Elección del Modelo de Lenguaje con Coste Cero mediante Benchmark sobre Gold Set
 
 ## Decisión
-El proyecto **solo usa modelos que no exijan pagar ninguna cantidad**. Los modelos de producción se eligen con un **benchmark de candidatos gratuitos** sobre un *gold set* de casos reales del proyecto, no por rankings generales. El ADR-003 exige dos modelos:
+El proyecto **solo usa modelos que no exijan pagar ninguna cantidad**. Los modelos de producción se eligen con un **benchmark de candidatos gratuitos** sobre un *gold set* de casos reales del proyecto, no por rankings generales. El ADR-003 usa un principal y un secundario que solo responde cuando el principal falla:
 
 | Papel | Modelo | Estado |
 |---|---|---|
@@ -19,7 +19,7 @@ El proyecto **solo usa modelos que no exijan pagar ninguna cantidad**. Los model
 * **`gpt-oss-120b` en Cerebras:** está configurado (1 M tokens/día en el plan gratuito), pero no se ha probado, porque Cerebras pide datos bancarios para mostrar la clave.
 * Ya no están disponibles los Llama del plan gratuito de Groq (`llama3-8b-8192` se retiró el 2025-08-30, y `llama-3.1-8b-instant` y `llama-3.3-70b-versatile` el 2026-08-16) ni GitHub Models (retirado el 2026-07-30). OpenRouter (50 peticiones/día) y Mistral (límites sin verificar) quedan descartados.
 
-**Por qué Gemini es el principal.** El principal da el signo final y tiene que responder a todas las preguntas; si no responde, la pregunta queda `pendiente` (ADR-003). En el benchmark, Gemini responde a las 100 preguntas con JSON siempre válido en 5,5 minutos; gpt-oss tarda 14,9 minutos y da 4 JSON inválidos. Además, el plan gratuito de Groq (200 K tokens/día) corta a gpt-oss en las ejecuciones largas, y una pasada completa de producción le llevaría unos 15 días (ver Motivación). Como secundario ese retraso es aceptable: mientras no responde, el caso sigue adelante con el principal y solo pierde el contraste entre modelos.
+**Por qué Gemini es el principal.** El principal da el signo final y tiene que responder a todas las preguntas; si no responde, la pregunta queda `pendiente` (ADR-003). En el benchmark, Gemini responde a las 100 preguntas con JSON siempre válido en 5,5 minutos; gpt-oss tarda 14,9 minutos y da 4 JSON inválidos. Además, el plan gratuito de Groq (200 K tokens/día) corta a gpt-oss en las ejecuciones largas, y una pasada completa de producción le llevaría unos 21 días (ver Motivación). Como secundario ese ritmo basta: solo recibe las preguntas en que falla Gemini (8 de 2.464 en la ejecución completa).
 
 **El secundario es solo el respaldo del principal** (2026-11-12). gpt-oss solo recibe una pregunta si Gemini no responde (cupo agotado, red) o devuelve un JSON que no vale, y entonces decide su respuesta, marcada con `respaldo_secundario` (ADR-003). Si Gemini responde, la pregunta no va a gpt-oss. Así el cupo diario de Groq se reserva para los fallos de Gemini. El contraste de los dos modelos en todas las preguntas (`--contraste`) queda solo para experimentos: en una prueba parcial, gpt-oss casi nunca contradijo a Gemini, pero se abstuvo en el 37 % de sus signos (ADR-003).
 
@@ -65,7 +65,7 @@ Las etiquetas del *gold set* son las de anotadores Claude a ciegas, con doble et
   * el único caso de signos opuestos es G133 (CD6 soluble como bloqueante), que también dudaron los anotadores.
 * **Intervalos:** con 35 casos son amplios. La precisión de Gemini en los *down* va del 71 al 100 %, y en los *up*, del 41 al 82 %.
 
-gpt-oss es algo más preciso y más prudente (cobertura del 34 % frente al 40 %), pero tiene 4 JSON inválidos y tarda casi el triple. Las diferencias de exactitud y precisión caben dentro de los intervalos. El papel de cada modelo no cambia: Gemini principal, porque responde a todo y rápido, y gpt-oss secundario, cuya independencia de errores es lo que usa el ADR-003. El equipo confirmó el secundario el 2026-11-11.
+gpt-oss es algo más preciso y más prudente (cobertura del 34 % frente al 40 %), pero tiene 4 JSON inválidos y tarda casi el triple. Las diferencias de exactitud y precisión caben dentro de los intervalos. El papel de cada modelo no cambia: Gemini principal, porque responde a todo y rápido, y gpt-oss secundario, como respaldo cuando Gemini falla: al ser de otra familia y otro proveedor, no comparte sus caídas ni su cupo. El equipo confirmó el secundario el 2026-11-11.
 
 **Configuración común** (`codigo/fase2_inferencia/cliente.py`): un único conector compatible con la API de chat de OpenAI (`ClienteOpenAICompatible`) para Groq, Gemini (modo compatible), Cerebras y Ollama. Usa temperatura 0, `seed` y salida JSON estricta con el esquema del prompt cuando el proveedor lo admite. Gemini ignora la temperatura y su modo compatible rechaza `seed` (HTTP 400), así que no se le envía ninguno de los dos. gpt-oss usa `reasoning_effort = "low"`. El nombre exacto del modelo que devuelve el proveedor se guarda en cada llamada (ADR-004). Los mensajes se construyen una sola vez (`PromptLista.como_mensajes()`) y solo cambia la configuración de cada modelo (`MODELOS`). En producción las preguntas de un gen se trocean con el presupuesto por llamada más pequeño de los dos modelos (Groq, 7.500 tokens), para que los dos reciban la misma agrupación.
 
@@ -73,7 +73,7 @@ gpt-oss es algo más preciso y más prudente (cobertura del 34 % frente al 40 %)
 1. **Restricción del equipo:** no se pagará ninguna cantidad. Esto descarta los proveedores que solo ofrecen un crédito inicial (Anthropic, OpenAI, xAI), porque una vez agotado obligan a pagar.
 2. **El volumen es asumible en planes gratuitos:** con la Fase 1 del 2026-11-13 hay 2.464 preguntas (1.692 de las rutas de genes *up* y 772 de las de genes *down*). Con el Excel completo de CIMUS (352 rutas), una ejecución de la Fase 2 (2026-11-13) hace 920 llamadas a Gemini con 2,63 M tokens, porque cada llamada agrupa las preguntas de un mismo gen (troceadas si no caben). gpt-oss solo recibe las que fallan en Gemini (8 preguntas, 7 llamadas y unos 20 K tokens), muy por debajo de los 200 K tokens/día de Groq. Si Gemini fallara entero, gpt-oss (unos 1.690 tokens por pregunta en el benchmark) necesitaría del orden de 4,2 M tokens, unos 21 días a ese ritmo; el registro permite reanudar sin repetir llamadas (ADR-004). El proyecto está acotado a una ruta: con GO:0072678 son 8 llamadas y unos 17 K tokens (`docs/kpis.md`).
 3. **Decidir con datos de la propia tarea:** los rankings generales cambian cada pocas semanas y no miden lo que importa aquí: distinguir el efecto del gen del de otra molécula, no dar un signo cuando el abstract no es concluyente y citar literalmente. Solo un benchmark sobre casos reales del proyecto responde a eso.
-4. **Independencia de los errores:** el secundario es de otra familia y otro proveedor, para que sus errores sean lo más independientes posible de los del principal y el contraste del ADR-003 tenga sentido.
+4. **Independencia de los fallos:** el secundario es de otra familia y otro proveedor, así que una caída, un cambio de catálogo o el cupo agotado de Google no le afectan y puede responder cuando el principal no lo hace. Por la misma razón sus errores son lo más independientes posible de los del principal, que es lo que da sentido a `--contraste` en los experimentos.
 5. **Privacidad aceptable:** los abstracts de PubMed son públicos. Para usuarios del EEE, Google aplica al plan gratuito de Gemini las condiciones de datos del plan de pago (no usa los prompts para mejorar sus productos), y Groq no conserva por defecto los datos de inferencia. Se informará a CIMUS, ya que también se enviarán los prompts.
 
 Aceptamos los compromisos asociados:
@@ -95,8 +95,10 @@ Aceptamos los compromisos asociados:
   * *Motivo de descarte:* no mide la tarea concreta ni permite justificar la elección ante el tribunal o ante CIMUS.
 * **Pre-etiquetar el *gold set* con un modelo grande y que el experto lo corrija:**
   * *Motivo de descarte:* el experto tiende a aceptar la etiqueta propuesta (anclaje), lo que sesgaría el benchmark a favor de ese modelo.
-* **Un solo modelo en producción:**
-  * *Motivo de descarte:* el ADR-003 usa la discrepancia entre dos modelos como señal de revisión.
+* **Un solo modelo en producción, sin respaldo:**
+  * *Motivo de descarte:* si Gemini no responde (cupo, red) o da un JSON que no vale, la pregunta quedaría `pendiente` hasta otra ejecución. Con el respaldo se resuelve en la misma, a coste cero, y gasta poco cupo de Groq (8 preguntas en la ejecución completa).
+* **Los dos modelos en todas las preguntas (contraste en producción):**
+  * *Motivo de descarte:* descartado en el ADR-003: gpt-oss casi nunca contradice a Gemini, pero se abstiene en el 37 % y mandaría a revisión signos con confianza suficiente; además, unos 21 días de cupo de Groq. Queda como `--contraste`, para experimentos.
 
 ## Referencias
 * **Código del proyecto:**
@@ -110,4 +112,4 @@ Aceptamos los compromisos asociados:
   * Groq, modelos, límites y retiradas: [https://console.groq.com/docs/models](https://console.groq.com/docs/models), [https://console.groq.com/docs/rate-limits](https://console.groq.com/docs/rate-limits), [https://console.groq.com/docs/deprecations](https://console.groq.com/docs/deprecations)
   * Cerebras, modelos y límites: [https://inference-docs.cerebras.ai/models/overview](https://inference-docs.cerebras.ai/models/overview), [https://inference-docs.cerebras.ai/support/rate-limits](https://inference-docs.cerebras.ai/support/rate-limits)
   * Ollama: [https://ollama.com/](https://ollama.com/)
-* **Decisiones relacionadas:** [ADR-001](adr-001-rag-stateless.md) (arquitectura RAG con LLM externo), [ADR-003](adr-003-control-alucinaciones-unknown.md) (métricas, esquema de salida y uso de dos modelos) y [ADR-004](adr-004-persistencia-ficheros-locales.md) (registro de respuestas y versión de cada modelo).
+* **Decisiones relacionadas:** [ADR-001](adr-001-rag-stateless.md) (arquitectura RAG con LLM externo), [ADR-003](adr-003-control-alucinaciones-unknown.md) (métricas, esquema de salida y secundario como respaldo) y [ADR-004](adr-004-persistencia-ficheros-locales.md) (registro de respuestas y versión de cada modelo).

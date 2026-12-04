@@ -22,7 +22,7 @@ Este proyecto desarrolla un pipeline asistido por **Inteligencia Artificial** qu
 
 El signo puede venir de dos sitios:
 - **De Gene Ontology**, cuando su polaridad curada basta (triaje `aceptar_GO`). En ese caso no se consulta ningún modelo.
-- **De dos modelos de lenguaje que leen los _abstracts_.** Su veredicto solo se acepta con una **cita literal verificada** del artículo y con la confianza suficiente, o, si no la alcanza, cuando coincide con la polaridad curada de Gene Ontology. Además, se contrasta con la polaridad de Gene Ontology y entre los dos modelos. Los casos con evidencia en conflicto se marcan para revisión experta.
+- **De un modelo de lenguaje que lee los _abstracts_**, con un segundo modelo que solo responde si el primero falla. Su veredicto solo se acepta con una **cita literal verificada** del artículo y con la confianza suficiente, o, si no la alcanza, cuando coincide con la polaridad curada de Gene Ontology. Además, se contrasta con la polaridad de Gene Ontology. Los casos con evidencia en conflicto se marcan para revisión experta.
 
 A partir de esos signos se calcula un **Net Pathway Score**, integrado con la dirección de expresión de cada gen y contrastado con su _log2 Fold-Change_, que transforma las discrepancias en una conclusión biológica cuantitativa y explicable.
 
@@ -74,7 +74,7 @@ Para garantizar la entrega en plazo y la robustez del sistema, el proyecto sigue
 
 - **Limpieza:** Limpieza de los formatos HTML de los _abstracts_ sin alterar la nomenclatura biomédica ni recortar el texto, y una normalización aparte usada solo para verificar citas. Cada fila conserva su lista de origen (`Estado_Original`), de la que sale la dirección del gen (_up_ o _down_) que usará el scoring.
 
-- **Inferencia estructurada:** Extracción del signo funcional con **dos modelos de lenguaje gratuitos** ([ADR-005](decisions/adr-005-eleccion-modelo-coste-cero.md)): Gemini 3.5 Flash-Lite como principal y gpt-oss-120b (Groq) como secundario. La salida es JSON estricto y el modelo siempre da un veredicto y su confianza. El código pone `UNKNOWN` cuando la cita no se verifica o la confianza no llega al umbral (salvo que el veredicto coincida con la polaridad de GO), y marca para revisión los casos en conflicto ([ADR-003](decisions/adr-003-control-alucinaciones-unknown.md)).
+- **Inferencia estructurada:** Extracción del signo funcional con **dos modelos de lenguaje gratuitos** ([ADR-005](decisions/adr-005-eleccion-modelo-coste-cero.md)): Gemini 3.5 Flash-Lite como principal y gpt-oss-120b (Groq) como secundario, que solo responde si el principal falla. La salida es JSON estricto y el modelo siempre da un veredicto y su confianza. El código pone `UNKNOWN` cuando la cita no se verifica o la confianza no llega al umbral (salvo que el veredicto coincida con la polaridad de GO), y marca para revisión los casos en conflicto ([ADR-003](decisions/adr-003-control-alucinaciones-unknown.md)).
 
 - **Evaluación:** Benchmark de los modelos candidatos sobre un _gold set_ de 100 preguntas (65 de genes _up_ y 35 de genes _down_), con etiquetado a ciegas y doble etiqueta de cada caso ([spec](specs/benchmark-gold-set.md)).
 
@@ -125,9 +125,10 @@ Para garantizar la entrega en plazo y la robustez del sistema, el proyecto sigue
   |---|---|
   | [ADR-001](decisions/adr-001-rag-stateless.md) | Pipeline RAG con un LLM externo en lugar de un clasificador biomédico entrenado. |
   | [ADR-002](decisions/adr-002-europe-pmc-api.md) | Evidencias desde el GAF de Gene Ontology y abstracts de Europe PMC con respaldo en NCBI. |
-  | [ADR-003](decisions/adr-003-control-alucinaciones-unknown.md) | Control de alucinaciones: signo, estado y motivos, con verificación de citas, umbral de confianza y contraste con GO y entre modelos. |
+  | [ADR-003](decisions/adr-003-control-alucinaciones-unknown.md) | Control de alucinaciones: signo, estado y motivos, con verificación de citas, umbral de confianza, contraste con GO y un segundo modelo como respaldo. |
   | [ADR-004](decisions/adr-004-persistencia-ficheros-locales.md) | Persistencia en ficheros locales, sin bases de datos. |
   | [ADR-005](decisions/adr-005-eleccion-modelo-coste-cero.md) | Elección de modelos con coste cero mediante benchmark. |
+  | [ADR-006](decisions/adr-006-programa-de-escritorio.md) | Programa de Windows con instalador para la Fase 4. |
 
 - **Especificaciones funcionales:**
 
@@ -164,7 +165,8 @@ entregas/cu-01-reinterpretacion-biologica/
 │   ├── adr-002-europe-pmc-api.md                 # Ingesta: GAF de GO + Europe PMC + NCBI.
 │   ├── adr-003-control-alucinaciones-unknown.md  # Control de alucinaciones.
 │   ├── adr-004-persistencia-ficheros-locales.md  # Persistencia en ficheros locales.
-│   └── adr-005-eleccion-modelo-coste-cero.md     # Elección de modelos gratuitos.
+│   ├── adr-005-eleccion-modelo-coste-cero.md     # Elección de modelos gratuitos.
+│   └── adr-006-programa-de-escritorio.md         # Programa de escritorio e instalador.
 │
 ├── specs/                         # Especificaciones funcionales:
 │   ├── descarga-evidencias-go-pmc.md

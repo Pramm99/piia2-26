@@ -93,7 +93,7 @@ flowchart TD
     L4 <-->|"prompt / respuesta"| LLMS
     L4 -.->|"cada respuesta"| REG
     REG -.->|"preguntas ya evaluadas"| L4
-    L4 -->|"respuestas de dos modelos"| L5
+    L4 -->|"respuesta del principal (o del secundario si el principal falla)"| L5
     L5 -->|"veredicto, citas, motivos"| L6
     L6 --> RES
     RES -->|"hojas Por_ruta · Preguntas: signo, estado, confianza y contexto"| S1
@@ -101,9 +101,11 @@ flowchart TD
     DEG -.->|"log2FC (solo sensibilidad)"| S1
     S1 --> SCO
 
+    W4 -->|"arranca el puente y abre la interfaz en Edge"| W2
     W1 -->|"ruta elegida (genes up y down)"| W2
-    W2 -->|"Excels reducidos a la ruta"| E1
-    W2 -.->|"Fases 2 y 3 de esa ruta"| S1
+    W2 -->|"Fase 1: Excels reducidos a la ruta"| E1
+    W2 -->|"Fase 2 de esa ruta"| L1
+    W2 -->|"Fase 3 de esa ruta"| S1
     S1 -->|"resultado de la ruta"| W2
     W2 -->|"veredicto, genes, artículos y votos"| W1
     W1 -->|"cada ruta ejecutada"| W3
@@ -112,15 +114,13 @@ flowchart TD
     B1 -.->|"calibra la confianza"| L5
 
     classDef hecho fill:#d8f0dc,stroke:#2e7d32,color:#111
-    classDef parcial fill:#fff1c7,stroke:#a77b00,color:#111
-    classDef pendiente fill:#f9dada,stroke:#b3261e,color:#111,stroke-dasharray:5 5
     class E1,E2,E3,E4,E5,E6,E7,E8 hecho
     class L1,L2,L3,L4,L5,L6,REG,RES,SCO hecho
     class S1,B1 hecho
-    class W1,W2,W3 hecho
+    class W1,W2,W3,W4 hecho
 ```
 
-**Leyenda:** verde = implementado · amarillo = implementado en parte · rojo discontinuo = pendiente. Las flechas discontinuas indican lectura o escritura de ficheros y evaluación.
+**Leyenda:** verde = implementado; todos los componentes lo están, así que no hay ninguno a medias ni pendiente. Las flechas discontinuas indican lectura o escritura de ficheros y evaluación.
 
 ## Componentes
 
@@ -148,7 +148,7 @@ El orden de ejecución es el de `main.py`.
 | 11 | **Construcción del prompt** (`prompt.py`, `esquema.py`) | Generar el mismo prompt para todos los modelos: abstract completo en frases numeradas, sin dirección de scRNA-seq, sin polaridad de GO y sin contexto HNSC, con 14 reglas y la lista de campos del JSON. El modelo siempre da un veredicto (+1, −1 o neutro), su confianza y de 1 a 3 frases con su cita; el prompt no menciona ningún umbral. Las preguntas de un gen van juntas, troceadas según el presupuesto por llamada. | `CasoProceso`. | `PromptLLM` por pregunta y `PromptLista` por llamada. | Hecho. |
 | 12 | **Cliente LLM y ejecución** (`cliente.py`, `ejecucion.py`, `registro.py`) | Enviar cada lista al principal y, solo si falla, al secundario, con un único conector compatible con la API de chat de OpenAI, reintentar ante `408`, `429` y `5xx`, pasar a la siguiente clave del mismo proveedor cuando una se queda sin cupo (varias por variable; cualquier otro fallo va al secundario) y no repetir preguntas ya registradas. | `PromptLista` y registro. | Una línea por pregunta en `respuestas_llm.jsonl` y una por llamada en `llamadas_llm.jsonl`. Un modelo que agota su límite diario deja sus preguntas pendientes. El secundario solo recibe las preguntas que el principal no ha podido responder o respondió con un JSON que no vale (`--contraste`, solo para experimentos, se las envía todas). | Hecho y probado con llamadas reales a Gemini, Groq y Ollama. |
 | 13 | **Validación y confianza** (`respuesta.py`, `confianza.py`) | Extraer el JSON, comprobar el esquema, verificar las citas (≥6 palabras, en la frase indicada), decidir el `UNKNOWN` (sin cita verificada o con confianza por debajo de `UMBRAL_VEREDICTO = 80`), componer el signo de cada ruta y calcular `confianza_final`. | Texto de respuesta y `CasoProceso`. | Por modelo: veredicto, signo, estado, motivos, citas, `confianza_modelo` y signo por ruta. | Hecho. |
-| 14 | **Contraste y salida** (`resultados.py`, `pipeline.ejecutar_fase2`) | Elegir la respuesta (la del principal; si no responde o su JSON no vale, la del secundario con `respaldo_secundario`; con `--contraste`, además `discrepancia_entre_modelos`) y comparar el veredicto de cada ruta con `Polaridad_GO`: si coincide y hay alguna cita verificada, se acepta aunque la confianza no llegue al umbral (`coincide_polaridad_GO`); si no, `discrepancia_polaridad_GO`. Escribir la salida. | Resultados validados de ambos modelos y `Polaridad_GO`. | `codigo/data/fase2_resultados.xlsx`: hojas `Por_ruta` y `Preguntas` (entradas del scoring: signo y contexto) y `Resumen`, con el signo del modelo que decide (el principal, o el secundario con `respaldo_secundario`), `Estado` (`resuelto` / `revisar` / `no_concluyente` / `pendiente`), `Motivos` y `Confianza_final`. | Hecho. |
+| 14 | **Contraste y salida** (`resultados.py`, `pipeline.ejecutar_fase2`) | Elegir la respuesta (la del principal; si no responde o su JSON no vale, la del secundario con `respaldo_secundario`; con `--contraste`, además `discrepancia_entre_modelos`) y comparar el veredicto de cada ruta con `Polaridad_GO`: si coincide y hay alguna cita verificada, se acepta aunque la confianza no llegue al umbral (`coincide_polaridad_GO`); si no, `discrepancia_polaridad_GO`. Escribir la salida. | Resultado validado del principal (o del secundario, si el principal falló; de los dos solo con `--contraste`) y `Polaridad_GO`. | `codigo/data/fase2_resultados.xlsx`: hojas `Por_ruta` y `Preguntas` (entradas del scoring: signo y contexto) y `Resumen`, con el signo del modelo que decide (el principal, o el secundario con `respaldo_secundario`), `Estado` (`resuelto` / `revisar` / `no_concluyente` / `pendiente`), `Motivos` y `Confianza_final`. | Hecho. |
 
 ### Fase 3 y evaluación
 
@@ -180,9 +180,9 @@ Las cifras son de la ejecución de referencia del 2026-11-13: las de los pasos 1
 8. **Excel de Fase 1.** El componente 8 escribe `fase1_dataset_abstracts.xlsx`, que es el contrato entre las dos fases: **5.963 filas** (gen, ruta, PMID) en `Con_abstract`, el 22 % con `Polaridad_GO` +1 o −1.
 9. **Evidencias limpias.** El componente 9 lee la hoja `Con_abstract` de las dos listas y se queda con los pares que el triaje manda al LLM.
 10. **Casos y filtro.** El componente 10 agrupa las filas en preguntas (gen, PMID, proceso núcleo) y cierra sin coste las 92 que no mencionan el gen. Quedan **2.464 preguntas** para el LLM, de **188 genes**: 1.692 de las rutas de genes *up* y 772 de las de genes *down*.
-11. **Prompt y modelos.** El componente 11 construye el prompt (las preguntas de un gen van juntas) y el 12 lo envía a los dos modelos. Antes de cada llamada consulta el registro: si la pregunta ya se evaluó con ese mismo prompt, no la repite. Cada respuesta se escribe en el registro en cuanto llega, de modo que una ejecución interrumpida (por ejemplo, al agotar el límite diario gratuito) se reanuda donde se quedó.
+11. **Prompt y modelos.** El componente 11 construye el prompt (las preguntas de un gen van juntas) y el 12 lo envía al modelo principal y, solo si este falla, al secundario. Antes de cada llamada consulta el registro: si la pregunta ya se evaluó con ese mismo prompt, no la repite. Cada respuesta se escribe en el registro en cuanto llega, de modo que una ejecución interrumpida (por ejemplo, al agotar el límite diario gratuito) se reanuda donde se quedó.
 12. **Validación.** El componente 13 valida cada respuesta por separado. Fuerza `UNKNOWN` si ninguna cita aparece en su frase, si el JSON no es interpretable o si la confianza no llega al umbral. Manda a `revisar` un veredicto que llega al umbral pero trae una limitación, y traduce el efecto sobre el proceso al signo de cada ruta.
-13. **Contraste.** El componente 14 fija el signo final (el del modelo principal), acepta los veredictos que coinciden con GO, marca el caso como `revisar` si los modelos discrepan entre sí o con GO, calcula `confianza_final` y escribe `fase2_resultados.xlsx`. Lo que el principal no ha respondido por el límite diario queda `pendiente` y la siguiente ejecución lo completa.
+13. **Contraste.** El componente 14 fija el signo final (el del modelo principal), acepta los veredictos que coinciden con GO, marca el caso como `revisar` si discrepa con GO (y, solo con `--contraste`, si discrepan los dos modelos), calcula `confianza_final` y escribe `fase2_resultados.xlsx`. Lo que el principal no ha respondido por el límite diario queda `pendiente` y la siguiente ejecución lo completa.
    En la ejecución del Excel completo de CIMUS (352 rutas), Gemini respondió 2.456 preguntas y gpt-oss 8 como respaldo, sin ninguna pendiente. De las **5.656 filas** de `Por_ruta`, 2.182 salen `resuelto` (1.582 `+1`, 559 `−1` y 41 neutras), 133 `revisar` y 3.341 `no_concluyente`, casi todas por `baja_confianza`.
 14. **Scoring.** El componente 15 agrega los casos de cada par gen–ruta y calcula el *Net Pathway Score*. De los **3.172 pares**, 1.693 quedan resueltos (1.214 `+1`, 356 `−1` y 123 neutros, 103 de ellos inmunoglobulinas), 192 en `revisar` (77 por `conflicto_entre_abstracts`) y 1.287 sin signo. De las **352 rutas**, 132 se leen `activada`, 29 `inhibida`, 45 `mixta` y 146 `insuficiente` (menos de 3 pares con signo o cobertura < 30 %). 17 rutas de la lista de genes *up* salen inhibidas y 2 de la de genes *down*, activadas.
 
@@ -201,6 +201,7 @@ Las cifras son de la ejecución de referencia del 2026-11-13: las de los pasos 1
 |---|---|
 | [ADR-001](decisions/adr-001-rag-stateless.md) | Pipeline RAG con un LLM externo en lugar de un clasificador biomédico entrenado. |
 | [ADR-002](decisions/adr-002-europe-pmc-api.md) | Evidencias desde el GAF de Gene Ontology y abstracts de Europe PMC con respaldo en NCBI. |
-| [ADR-003](decisions/adr-003-control-alucinaciones-unknown.md) | Control de alucinaciones: signo, estado y motivos, con verificación de citas, umbral de confianza y contraste con GO y entre modelos. |
+| [ADR-003](decisions/adr-003-control-alucinaciones-unknown.md) | Control de alucinaciones: signo, estado y motivos, con verificación de citas, umbral de confianza, contraste con GO y un segundo modelo como respaldo. |
 | [ADR-004](decisions/adr-004-persistencia-ficheros-locales.md) | Persistencia en ficheros locales: cachés desechables y registro JSONL de respuestas, sin bases de datos. |
-| [ADR-005](decisions/adr-005-eleccion-modelo-coste-cero.md) | Elección de modelos con coste cero mediante benchmark: principal Gemini 3.5 Flash-Lite y secundario gpt-oss-120b. |
+| [ADR-005](decisions/adr-005-eleccion-modelo-coste-cero.md) | Elección de modelos con coste cero mediante benchmark: principal Gemini 3.5 Flash-Lite y secundario gpt-oss-120b, solo como respaldo. |
+| [ADR-006](decisions/adr-006-programa-de-escritorio.md) | Programa de Windows con instalador para la Fase 4: PyInstaller, Edge en modo aplicación y asistente en Tk. |
