@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { colorLectura, formatoNPS, loadXLSX, mensaje, MOTIVO_AGOTADO, NOMBRE_PROVEEDOR } from './comun';
 import ExcelResultados from './ExcelResultados';
-import { MenuAjustes, PanelCaducidad, PanelTokens } from './TokenApi';
+import { AvisoClaves, MenuAjustes, PanelCaducidad, PanelTokens } from './TokenApi';
+import { faltanClavesLLM, rutaEnMarcha } from './arranque';
 import Progreso, { Girador } from './Progreso';
 import Logo from './Logo';
 import { celulaPenaliza, celulasQuePesanEntero, ESTUDIO_NK, EstudioContexto, etiquetaEstudio, extrasVersion2, leerEstudio, leerTablaLog2fc, TIPO_CELULAR_TEXTO, VERSION_2, type Estudio } from './estudio';
@@ -458,6 +459,9 @@ export default function App() {
   const cerrarTokens = useCallback(() => setPanelTokens(false), []);
   const [panelCaducidad, setPanelCaducidad] = useState(false);
   const cerrarCaducidad = useCallback(() => setPanelCaducidad(false), []);
+  const [avisoClaves, setAvisoClaves] = useState(false);
+  const cerrarAvisoClaves = useCallback(() => setAvisoClaves(false), []);
+  const comprobadoAlAbrir = useRef(false);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [abierto, setAbierto] = useState<string | null>(null);
   const [criterio, setCriterio] = useState<Record<string, Criterio>>({});
@@ -480,6 +484,38 @@ export default function App() {
     const id = setInterval(check, 5000);
     return () => clearInterval(id);
   }, []);
+
+  // Al abrirse, en cuanto responde el puente: si ya hay una ruta en marcha (la ventana se recargó o el programa se
+  // abrió otra vez), la interfaz se engancha a ella; y si no hay ninguna clave del LLM, avisa (src/arranque.ts)
+  useEffect(() => {
+    if (!backendOnline || comprobadoAlAbrir.current) return;
+    comprobadoAlAbrir.current = true;
+    (async () => {
+      try {
+        const en = rutaEnMarcha(await (await fetch(`${API_URL}/estado`)).json());
+        if (en) {
+          const inicio = en.inicioMs ?? Date.now();
+          inicioRef.current = inicio;
+          faseActual.current = en.fase;
+          setInicioFase(Date.now());
+          setInicioRuta(inicio);
+          setSegundos(Math.round((Date.now() - inicio) / 1000));
+          setResultado(null);
+          setCurrentStep(en.fase);
+          setIsRunning(true);
+          setFeedback({ type: 'info', msg: `Ejecutando ${en.goId}${en.descripcion ? ` (${en.descripcion})` : ''}: Fases 1 → 2 → 3...` });
+        }
+      } catch {
+        // sin respuesta: la interfaz empieza como siempre
+      }
+      try {
+        const d = await (await fetch(`${API_URL}/claves`)).json();
+        if (faltanClavesLLM(d?.proveedores)) setAvisoClaves(true);
+      } catch {
+        // sin respuesta: no se avisa
+      }
+    })();
+  }, [backendOnline]);
 
   // El estudio (tipo celular y tejido) lo da el puente; sin puente se queda el de CIMUS
   useEffect(() => {
@@ -774,6 +810,15 @@ export default function App() {
 
       {panelTokens && <PanelTokens api={API_URL} onCerrar={cerrarTokens} />}
       {panelCaducidad && <PanelCaducidad api={API_URL} onCerrar={cerrarCaducidad} />}
+      {avisoClaves && !panelTokens && (
+        <AvisoClaves
+          onCerrar={cerrarAvisoClaves}
+          onAnadir={() => {
+            setAvisoClaves(false);
+            setPanelTokens(true);
+          }}
+        />
+      )}
 
       {/* FEEDBACK */}
       {feedback && (

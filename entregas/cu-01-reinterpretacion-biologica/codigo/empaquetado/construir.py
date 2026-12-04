@@ -9,8 +9,9 @@ Deja en empaquetado/salida/ (no se versiona):
 Pasos: interfaz (npm run build) → lanzador con PyInstaller → código y datos al lado → desinstalador → app.zip →
 instalador. Necesita Node.js y, en el mismo Python que tiene requirements.txt, `pip install pyinstaller`.
 
-Lleva las cachés de la Fase 1 y el registro de respuestas del LLM de codigo/data, para que las rutas ya analizadas
-salgan al momento y sin clave (las que caducan, con sus fechas: specs/caducidad-caches.md); nunca codigo/.env, y se para si encuentra algo con forma de clave en lo que va a
+No lleva cachés de datos (artículos, abstracts, GO...): la primera ejecución los descarga actualizados y caducan a
+los DIAS_CACHE días (specs/caducidad-caches.md). Solo lleva el registro de respuestas del LLM de codigo/data, para
+no volver a pagar las preguntas ya respondidas; nunca codigo/.env, y se para si encuentra algo con forma de clave en lo que va a
 empaquetar. Los Excels de rutas y la tabla de log2FC son los de codigo/estudio.json, que va con el programa (#51).
 La tabla de log2FC de CIMUS no es pública: con --sin-datos-cimus no la lleva (y la interfaz no da el NPS pesado por
 log2FC).
@@ -25,10 +26,7 @@ from pathlib import Path
 from comun import EXE_APP, NOMBRE, VERSION
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # codigo/, para leer el estudio
-sys.path.insert(1, str(Path(__file__).resolve().parent.parent / "fase1_ingesta"))  # fechas de las cachés
 from estudio import FICHERO_ESTUDIO, leer_estudio  # noqa: E402
-from fuentes.cache import asegurar_fechas, fichero_fechas  # noqa: E402
-from red import asegurar_fecha  # noqa: E402
 
 AQUI = Path(__file__).resolve().parent
 CODIGO = AQUI.parent
@@ -39,13 +37,8 @@ INSTALADOR = f"Instalar {NOMBRE}"
 
 # Lo que necesitan las fases para ejecutar una ruta (el resto de codigo/ son pruebas, evaluación o salidas)
 CODIGO_FUENTE = ["fase1_ingesta", "fase2_inferencia", "fase3_scoring"]
-DATOS = ["go-basic.obo", "goa_human.gaf.gz", "hgnc_inmunoglobulinas.json", "uniprot_inmunoglobulinas.json",
-         "respuestas_llm.jsonl", "cache_abstracts.json", "cache_epmc_busquedas.json", "cache_gene2pubmed.json",
-         "cache_mygene.json", "cache_nombres_proteina.json", "cache_uniprot.json", "cache_cell_ontology.json"]
-# Los que caducan (specs/caducidad-caches.md) van con sus fechas: al instalar, los ficheros se descomprimen con la
-# fecha del día y, sin ellas, los datos viejos parecerían recién descargados
-CACHES_QUE_CADUCAN = ["cache_epmc_busquedas.json", "cache_gene2pubmed.json", "cache_mygene.json"]
-FICHEROS_QUE_CADUCAN = ["go-basic.obo", "goa_human.gaf.gz"]
+# Solo el registro de respuestas del LLM: las cachés de datos se descargan actualizadas en la primera ejecución
+DATOS = ["respuestas_llm.jsonl"]
 # Los ficheros del estudio, relativos a codigo/ (la misma ruta dentro del programa)
 _ESTUDIO = leer_estudio(FICHERO_ESTUDIO)
 EXCELS_RUTAS = [_ESTUDIO.excel_activadas.relative_to(CODIGO), _ESTUDIO.excel_suprimidas.relative_to(CODIGO)]
@@ -95,19 +88,13 @@ def copiar_codigo(destino: Path, con_log2fc: bool):
 
 
 def copiar_datos(origen: Path, destino: Path):
-    """Cachés y registro del LLM, con las fechas de lo que caduca."""
+    """Solo el registro del LLM; el resto de codigo/data lo crea el programa cuando hace falta."""
     destino.mkdir(parents=True)
     for nombre in DATOS:
-        if not (origen / nombre).exists():
-            print(f"  (sin data/{nombre}: el programa lo descargará o lo creará cuando haga falta)")
-            continue
-        shutil.copy2(origen / nombre, destino)
-        if nombre in CACHES_QUE_CADUCAN:
-            asegurar_fechas(str(origen / nombre))
-            shutil.copy2(fichero_fechas(str(origen / nombre)), destino)
-        elif nombre in FICHEROS_QUE_CADUCAN:
-            asegurar_fecha(str(origen / nombre))
-            shutil.copy2(str(origen / nombre) + ".fecha", destino)
+        if (origen / nombre).exists():
+            shutil.copy2(origen / nombre, destino)
+        else:
+            print(f"  (sin data/{nombre}: el programa lo creará cuando haga falta)")
 
 
 def sin_claves(carpeta: Path):

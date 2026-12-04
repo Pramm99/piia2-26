@@ -495,3 +495,37 @@ export function PanelCaducidad({ api, onCerrar }: { api: string; onCerrar: () =>
     </div>
   );
 }
+
+// Aviso al abrir el programa sin ninguna clave del LLM: sin ella no se pueden analizar rutas nuevas
+export function AvisoClaves({ onAnadir, onCerrar }: { onAnadir: () => void; onCerrar: () => void }) {
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => e.key === 'Escape' && onCerrar();
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [onCerrar]);
+  return (
+    <div onMouseDown={(e) => e.target === e.currentTarget && onCerrar()} style={{ position: 'fixed', inset: 0, zIndex: 50, backgroundColor: 'rgba(2, 6, 23, 0.6)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '60px 16px', overflowY: 'auto' }}>
+      <div role="dialog" aria-modal="true" aria-label="Falta una clave de API" style={{ width: '100%', maxWidth: '520px', borderRadius: '14px', border: '1px solid var(--c-b45309)', backgroundColor: 'var(--c-0f172a)', color: 'var(--c-f8fafc)', padding: '20px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <span style={{ fontSize: '16px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <KeyRound size={18} color="var(--c-fbbf24)" /> Falta una clave de API
+        </span>
+        <div style={{ fontSize: '13px', color: 'var(--c-cbd5e1)', lineHeight: 1.6 }}>
+          Para analizar una ruta, el programa pregunta a un modelo de lenguaje qué dicen los artículos de cada gen. Hace falta <strong style={{ color: 'var(--c-f8fafc)' }}>al menos una clave gratuita de Gemini o de Groq</strong>:
+        </div>
+        <ul style={{ margin: 0, paddingLeft: '20px', fontSize: '12px', color: 'var(--c-94a3b8)', lineHeight: 1.7 }}>
+          <li><strong style={{ color: 'var(--c-e2e8f0)' }}>Gemini</strong> (el principal): <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" style={{ color: 'var(--c-5eead4)' }}>aistudio.google.com/apikey</a></li>
+          <li><strong style={{ color: 'var(--c-e2e8f0)' }}>Groq</strong> (el respaldo): <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" style={{ color: 'var(--c-5eead4)' }}>console.groq.com/keys</a></li>
+        </ul>
+        <div style={{ fontSize: '12px', color: 'var(--c-94a3b8)', lineHeight: 1.5 }}>
+          Se pega en la rueda ⚙ de arriba a la derecha → token-api y se queda guardada en este equipo. Sin clave, las preguntas que el programa ya tiene respondidas se reutilizan, pero las demás quedan pendientes.
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+          <button onClick={onCerrar} style={botonMenu}>Más tarde</button>
+          <button onClick={onAnadir} style={{ ...botonMenu, backgroundColor: 'var(--c-14b8a6)', borderColor: 'var(--c-14b8a6)', color: 'var(--c-020617)', fontWeight: 'bold' }}>
+            <KeyRound size={14} /> Añadir clave
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -105,8 +105,8 @@ def comprobar_carpeta(carpeta: Path):
         raise RuntimeError(f"{carpeta} tiene otros ficheros y no es una instalación de {NOMBRE}: no se toca.")
 
 
-def instalar(carpeta: Path, escritorio: bool, avisar):
-    """avisar(fracción, texto) informa del avance."""
+def instalar(carpeta: Path, escritorio: bool, avisar) -> bool:
+    """avisar(fracción, texto) informa del avance. Devuelve si se pudieron descargar los datos de Gene Ontology."""
     comprobar_carpeta(carpeta)
     with zipfile.ZipFile(PAQUETE) as z:
         miembros = [m for m in z.infolist() if not m.is_dir()]
@@ -128,7 +128,9 @@ def instalar(carpeta: Path, escritorio: bool, avisar):
                 with z.open(m) as origen, open(destino, "wb") as salida:
                     shutil.copyfileobj(origen, salida, 1 << 20)
             hecho += m.file_size
-            avisar(0.02 + 0.9 * hecho / total, "Copiando los archivos del programa…")
+            avisar(0.02 + 0.78 * hecho / total, "Copiando los archivos del programa…")
+    avisar(0.82, "Descargando los datos de Gene Ontology (unos 50 MB, en torno a un minuto)…")
+    datos = preparar_datos(carpeta)
     avisar(0.94, "Creando los accesos directos…")
     exe = carpeta / EXE_APP
     lnk = accesos_directos()
@@ -140,6 +142,18 @@ def instalar(carpeta: Path, escritorio: bool, avisar):
     avisar(0.98, "Registrando el programa en Windows…")
     registrar(carpeta, total // 1024)
     avisar(1.0, "Listo")
+    return datos
+
+
+def preparar_datos(carpeta: Path) -> bool:
+    """Lanza el programa recién instalado para que descargue los datos que no dependen de la ruta (OBO, GAF y lista
+    de inmunoglobulinas). Sin red o si tarda demasiado, no pasa nada: se descargarán en la primera ruta."""
+    try:
+        r = subprocess.run([str(carpeta / EXE_APP), "--preparar-datos"], cwd=str(carpeta), timeout=600,
+                           capture_output=True, creationflags=SIN_VENTANA)
+        return r.returncode == 0
+    except (subprocess.TimeoutExpired, OSError):
+        return False
 
 
 def borrar(ruta: Path):
@@ -335,7 +349,7 @@ class Asistente:
 
         def seguir():
             self.progreso(f"Instalando {NOMBRE}")
-            self._trabajar(lambda: instalar(self.carpeta, escritorio, self._avisar))
+            self._trabajar(lambda: setattr(self, "datos_listos", instalar(self.carpeta, escritorio, self._avisar)))
         self._si_esta_abierto(seguir)
 
     def _marca(self, color, simbolo):
@@ -350,10 +364,14 @@ class Asistente:
         self._titulo("Todo listo")
         self._parrafo(f"{NOMBRE} está instalado. Lo encontrarás en el menú Inicio"
                       + (" y en el escritorio." if self.escritorio.get() else "."))
-        self._caja([("La primera vez", ACENTO_CLARO, True),
-                    ("Para analizar rutas nuevas hace falta una clave gratuita de Gemini (o de Groq). Añádela en la "
-                     "rueda ⚙ de arriba a la derecha → token-api. Las rutas que ya vienen analizadas funcionan sin "
-                     "clave.", SUAVE, False)])
+        lineas = [("La primera vez", ACENTO_CLARO, True),
+                  ("Para analizar rutas hace falta una clave gratuita de Gemini (o de Groq). Añádela en la rueda ⚙ "
+                   "de arriba a la derecha → token-api. La primera vez que ejecutes una ruta, el programa descarga "
+                   "sus artículos (unos minutos); después sale en segundos.", SUAVE, False)]
+        if not getattr(self, "datos_listos", True):
+            lineas.append(("No se pudieron descargar ahora los datos de Gene Ontology (¿sin internet?): se "
+                           "descargarán en la primera ruta.", SUAVE, False))
+        self._caja(lineas)
         self.abrir = tk.BooleanVar(value=True)
         self._casilla(f"Abrir {NOMBRE} ahora", self.abrir)
         self._botones(("Terminar", self.terminar, True))

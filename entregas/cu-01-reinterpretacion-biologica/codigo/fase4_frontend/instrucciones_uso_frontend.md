@@ -10,8 +10,10 @@ va acumulando las rutas ejecutadas. No se pueden lanzar las fases por separado: 
 
 Para quien no use la terminal: **`Instalar PathwayPulse.exe`** instala el programa con un asistente, sin
 permisos de administrador, y deja un acceso directo en el escritorio y en el menú Inicio. No hace falta Python ni Node.
-Al abrirlo sale una pantalla de carga y luego la aplicación en su propia ventana; al cerrarla se apaga todo. Las claves
-se añaden en ⚙ → token-api, y se desinstala desde «Aplicaciones instaladas» de Windows. Como el instalador no está
+Al instalar descarga los datos de Gene Ontology (en torno a un minuto, con internet). Al abrirlo sale una pantalla de
+carga y luego la aplicación en su propia ventana; al cerrarla se apaga todo. Si no hay ninguna clave del LLM, un aviso
+lo dice al abrir: se añaden en ⚙ → token-api. La primera vez que se ejecuta una ruta descarga sus artículos (unos
+minutos); después sale en segundos. Se desinstala desde «Aplicaciones instaladas» de Windows. Como el instalador no está
 firmado, Windows puede avisar al abrirlo: «Más información» → «Ejecutar de todas formas».
 
 Para construirlo, desde `codigo/` (necesita Node.js y `pip install pyinstaller`):
@@ -21,7 +23,8 @@ python empaquetado/construir.py      # deja empaquetado/salida/Instalar PathwayP
 python empaquetado/iconos.py         # solo si cambia empaquetado/icono.svg (necesita Pillow)
 ```
 
-Lleva las cachés y el registro de respuestas del LLM, pero nunca `codigo/.env`. Incluye la tabla de log2FC de CIMUS,
+No lleva cachés de datos: la primera ruta las descarga actualizadas (unos 10 min, con internet). Solo lleva el
+registro de respuestas del LLM, para no volver a pagar las preguntas ya respondidas, y nunca `codigo/.env`. Incluye la tabla de log2FC de CIMUS,
 que no es pública: para repartirlo fuera del equipo, `--sin-datos-cimus`. Cómo está hecho y por qué: ADR-006.
 
 ## 1. Requisitos

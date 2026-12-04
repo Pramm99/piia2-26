@@ -28,7 +28,8 @@ Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las
 * **Puente e interfaz:** `GET /claves` devuelve los días (`cache`) y `POST /claves` con `{"proveedor": "cache", "accion": "guardar", "dias": n}` los cambia, como con NCBI. La rueda ⚙ tiene dos opciones, **token-api** y **Caducidad de datos**; la segunda abre su propio panel con los días, el aviso y un campo para cambiarlos.
 * **Sin internet:** si la ruta necesita descargar algo (datos nuevos o caducados), la Fase 1 para con «Sin conexión a internet: esta ruta necesita artículos que no están en la caché o que tienen más de N días. Conéctate o sube los días en ⚙ → token-api.» en vez de seguir con menos artículos. Europe PMC y la descarga de abstracts guardan antes lo ya descargado.
 * **Fase 2:** lee `cache_mygene.json` (los alias del gen para el prompt) sin caducidad, así que no va a la red ni renueva los alias por su cuenta.
-* **Programa de escritorio:** `empaquetado/construir.py` copia junto a cada caché y fichero que caduca su fichero de fechas, con las fechas reales; al instalar, los ficheros se descomprimen con la fecha del día y, sin ellas, los datos viejos parecerían nuevos.
+* **Programa de escritorio:** no lleva cachés de datos, solo el registro del LLM (`empaquetado/construir.py`). La primera ejecución descarga los artículos y los ficheros de GO actualizados, con la fecha de ese día.
+* **Fase 2 en el puente:** guarda en memoria la ontología del OBO, pero la vuelve a cargar si cambia la fecha del fichero, así que usa el OBO renovado por la Fase 1 sin reiniciar el programa.
 
 ## Alternativas
 * **A. Caducidad automática fija:** simple, pero el usuario no la controla. Por ejemplo, no podría alargarla para una demo.
@@ -36,7 +37,7 @@ Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las
 * **C. Automática a los 60 días y configurable en ⚙** (elegida por el equipo el 2026-12-04): actualizada por defecto, con control del usuario bajo su responsabilidad.
 
 ## Consecuencias que hay que tener en cuenta
-* **El programa ya repartido y la presentación.** Las búsquedas que lleva son del 10-13/11 y caducan a partir del 10-13/01, después de la presentación (semana del 14/12). Los ficheros de GO son del 26/10 y caducan a partir del 26/12. Pasada esa fecha, o se suben los días en ⚙ o cada ruta tardará unos 10 min y pedirá clave del LLM para los artículos nuevos. El programa que ya tiene Miguel no cambia: no tiene esta versión.
+* **El programa y la presentación.** Recién instalado, la primera ruta descarga todo (unos 10 min, con internet) y pide clave del LLM para las preguntas que no estén en el registro. Para la demo conviene ejecutar antes las rutas que se vayan a enseñar: después salen en segundos durante N días. El programa que ya tiene Miguel no cambia: no tiene esta versión.
 * **Los KPI «con cachés» (unos 8 s) solo valen dentro de los N días.** Pasado ese tiempo, la ejecución cuesta como en frío.
 * **Reproducibilidad:** dos ejecuciones separadas más de N días pueden elegir PMIDs distintos (ADR-002). Es justo lo que se busca.
 * **Alguna pregunta al LLM puede repetirse.** El registro no caduca, pero el prompt lleva los alias del gen (MyGene) y el nombre del proceso (OBO). Si al renovarlos cambian, cambia la huella y las preguntas de ese gen o proceso se vuelven a hacer una vez. Es raro, porque los alias y los nombres de GO cambian poco.
@@ -49,5 +50,6 @@ Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las
 * [x] ✅ **Sin internet** (`tests/test_cache.py`): Europe PMC no se traga la falta de conexión y la Fase 1 para con el mensaje, que nombra los días y ⚙ → Caducidad de datos. Lo caducado sigue en disco y, con más días, se usa sin red.
 * [x] ✅ **Fase 2 sin red** (`tests/test_cache.py`): lee los alias de MyGene sin caducidad.
 * [x] ✅ **⚙ → Caducidad de datos** (`tests/test_puente_claves.py`; a mano con el puente y en Chrome, 04/12): la rueda muestra las dos opciones y la caducidad no aparece en token-api; 60 por defecto; guardar 90 escribe `DIAS_CACHE=90` sin tocar el resto del `.env` y la Fase 1 lo lee sin reiniciar; 0, 366, un texto o un decimal se rechazan; si `DIAS_CACHE` está en el entorno del sistema, no se puede cambiar; desde otra web, 403.
-* [x] ✅ **Programa de escritorio** (`tests/test_construir.py`): lleva `cache_epmc_busquedas.json.fechas.json` y `goa_human.gaf.gz.fecha` con las fechas de los ficheros originales.
+* [x] ✅ **Programa de escritorio** (`tests/test_construir.py`): de `codigo/data` solo lleva `respuestas_llm.jsonl`; ni cachés, ni ficheros de GO, ni fechas.
+* [x] ✅ **El OBO renovado llega a la Fase 2** (`tests/test_prompt.py`): si cambia el fichero, `proceso.nombre` y `signo_camino` usan el nuevo sin reiniciar.
 * [x] ✅ **Sin cambios en el resultado** (a mano, 04/12): GO:0072676 con las cachés reales da NPS 0,455, `activada`, sin llamadas al LLM, y crea los ficheros de fechas (13/11 en las búsquedas, 10/11 en MyGene y 26/10 en GO).

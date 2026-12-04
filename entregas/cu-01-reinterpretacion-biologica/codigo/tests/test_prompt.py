@@ -116,3 +116,22 @@ def test_troceo_por_presupuesto():
 def test_sin_cita_verificada_no_vale_coincidir_con_go(prompt):
     f = _fila_ruta(prompt, "+1", respuesta("INCREASES", 30, cita="this sentence is not in the abstract at all"))
     assert f.Signo_ruta == "UNKNOWN" and "coincide_polaridad_GO" not in f.Motivos
+
+
+def test_la_ontologia_se_recarga_si_cambia_el_obo(tmp_path, monkeypatch):
+    """El puente no se reinicia entre rutas: si la Fase 1 renueva el OBO (caducidad, specs/caducidad-caches.md),
+    la Fase 2 usa el nuevo en la siguiente ruta, sin quedarse con el que cargó al empezar."""
+    import os
+    obo = tmp_path / "go-basic.obo"
+    obo.write_text("format-version: 1.2\n\n[Term]\nid: GO:1\nname: nombre viejo\n", encoding="utf-8")
+    os.utime(obo, (1_700_000_000, 1_700_000_000))
+    monkeypatch.setattr(proceso, "OBO_FILE", str(obo))
+    proceso._ontologia.cache_clear()
+    assert proceso.nombre("GO:1") == "nombre viejo"
+    obo.write_text("format-version: 1.2\n\n[Term]\nid: GO:1\nname: nombre nuevo\n\n[Term]\nid: GO:2\n"
+                   "name: hijo\nis_a: GO:1\n", encoding="utf-8")
+    os.utime(obo, (1_800_000_000, 1_800_000_000))
+    assert proceso.nombre("GO:1") == "nombre nuevo"
+    assert proceso.signo_camino("GO:2", "GO:1") == 1
+    proceso._ontologia.cache_clear()
+    proceso._desc.cache_clear()
