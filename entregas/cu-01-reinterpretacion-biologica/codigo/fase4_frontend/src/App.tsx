@@ -18,7 +18,7 @@ import {
 import { colorLectura, formatoNPS, loadXLSX, mensaje, MOTIVO_AGOTADO, NOMBRE_PROVEEDOR } from './comun';
 import ExcelResultados from './ExcelResultados';
 import { AvisoClaves, MenuAjustes, PanelCaducidad, PanelTokens } from './TokenApi';
-import { faltanClavesLLM, rutaEnMarcha } from './arranque';
+import { faltanClavesLLM, mensajeEnganche, rutaEnMarcha, type RutaEnMarcha } from './arranque';
 import Progreso, { Girador } from './Progreso';
 import Logo from './Logo';
 import { celulaPenaliza, celulasQuePesanEntero, ESTUDIO_NK, EstudioContexto, etiquetaEstudio, extrasVersion2, leerEstudio, leerTablaLog2fc, TIPO_CELULAR_TEXTO, VERSION_2, type Estudio } from './estudio';
@@ -485,6 +485,21 @@ export default function App() {
     return () => clearInterval(id);
   }, []);
 
+  // La interfaz sigue una ruta que ya está ejecutando el puente: su barra de progreso y, al acabar, su resultado
+  const engancharse = useCallback((en: RutaEnMarcha, msg: string) => {
+    const inicio = en.inicioMs ?? Date.now();
+    inicioRef.current = inicio;
+    faseActual.current = en.fase;
+    setInicioFase(Date.now());
+    setInicioRuta(inicio);
+    setSegundos(Math.round((Date.now() - inicio) / 1000));
+    setResultado(null);
+    setCriterio({});
+    setCurrentStep(en.fase);
+    setIsRunning(true);
+    setFeedback({ type: 'info', msg });
+  }, []);
+
   // Al abrirse, en cuanto responde el puente: si ya hay una ruta en marcha (la ventana se recargó o el programa se
   // abrió otra vez), la interfaz se engancha a ella; y si no hay ninguna clave del LLM, avisa (src/arranque.ts)
   useEffect(() => {
@@ -493,18 +508,7 @@ export default function App() {
     (async () => {
       try {
         const en = rutaEnMarcha(await (await fetch(`${API_URL}/estado`)).json());
-        if (en) {
-          const inicio = en.inicioMs ?? Date.now();
-          inicioRef.current = inicio;
-          faseActual.current = en.fase;
-          setInicioFase(Date.now());
-          setInicioRuta(inicio);
-          setSegundos(Math.round((Date.now() - inicio) / 1000));
-          setResultado(null);
-          setCurrentStep(en.fase);
-          setIsRunning(true);
-          setFeedback({ type: 'info', msg: `Ejecutando ${en.goId}${en.descripcion ? ` (${en.descripcion})` : ''}: Fases 1 → 2 → 3...` });
-        }
+        if (en) engancharse(en, `Ejecutando ${en.goId}${en.descripcion ? ` (${en.descripcion})` : ''}: Fases 1 → 2 → 3...`);
       } catch {
         // sin respuesta: la interfaz empieza como siempre
       }
@@ -515,7 +519,7 @@ export default function App() {
         // sin respuesta: no se avisa
       }
     })();
-  }, [backendOnline]);
+  }, [backendOnline, engancharse]);
 
   // El estudio (tipo celular y tejido) lo da el puente; sin puente se queda el de CIMUS
   useEffect(() => {
@@ -697,6 +701,14 @@ export default function App() {
         body: JSON.stringify({ ...rutaSel, ...extrasVersion2(VERSION_2, celulaElegida, log2fcSubido?.valores ?? null) }),
       });
       const d = await res.json();
+      if (res.status === 409) {
+        // ya hay una ruta en marcha (lanzada desde otra ventana): en vez del error, se sigue esa
+        const en = rutaEnMarcha(await (await fetch(`${API_URL}/estado`)).json());
+        if (en) {
+          engancharse(en, mensajeEnganche(en));
+          return;
+        }
+      }
       if (!res.ok || !d.ok) throw new Error(d.error || 'No se pudo lanzar la ejecución');
       inicioRef.current = Date.now();
       faseActual.current = 1;

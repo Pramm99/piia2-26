@@ -1,7 +1,7 @@
 // Lo que la interfaz comprueba al abrirse (src/arranque.ts): una ruta ya en marcha y si faltan claves del LLM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { faltanClavesLLM, rutaEnMarcha } from '../src/arranque.ts';
+import { faltanClavesLLM, mensajeEnganche, rutaEnMarcha } from '../src/arranque.ts';
 
 test('una ruta en marcha en el puente se recupera con su fase y su hora de inicio', () => {
   const d = { estado: 'ejecutando', fase: 2, GO_ID: 'GO:0072676', Descripcion: 'lymphocyte migration', inicio: 1796403265.5 };
@@ -28,4 +28,13 @@ test('si el puente no dice qué claves hay, no se avisa', () => {
   for (const p of [undefined, null, [], 'x', [{ id: 'gemini' }]]) {
     assert.equal(faltanClavesLLM(p), false);
   }
+});
+
+test('mensaje al engancharse a una ruta que ya estaba en marcha', () => {
+  assert.equal(mensajeEnganche({ goId: 'GO:0072676', descripcion: 'lymphocyte migration', fase: 2, inicioMs: 1 }),
+    'Ya se estaba ejecutando GO:0072676 (lymphocyte migration): aquí ves su progreso y su resultado.');
+  assert.equal(mensajeEnganche({ goId: 'GO:0072676', descripcion: '', fase: 1, inicioMs: null }),
+    'Ya se estaba ejecutando GO:0072676: aquí ves su progreso y su resultado.');
+  assert.equal(mensajeEnganche({ goId: '', descripcion: '', fase: 1, inicioMs: null }),
+    'Ya se estaba ejecutando una ruta: aquí ves su progreso y su resultado.');
 });

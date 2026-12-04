@@ -1,6 +1,7 @@
 // Lo que la interfaz comprueba al abrirse, sin React para poder probarlo (pruebas/arranque.test.ts):
-//  - si el puente ya está ejecutando una ruta (la ventana se recargó o el programa se abrió otra vez), para
-//    engancharse a ella con su barra de progreso en vez de quedarse sin saber nada;
+//  - si el puente ya está ejecutando una ruta (la ventana se recargó, el programa se abrió otra vez o se lanzó desde
+//    otra ventana), para engancharse a ella con su barra de progreso en vez de quedarse sin saber nada; también al
+//    pulsar «Ejecutar» si el puente responde que ya hay una en marcha;
 //  - si no hay ninguna clave del LLM, para avisar de que hace falta una antes de analizar rutas nuevas.
 
 export interface RutaEnMarcha {
@@ -28,4 +29,10 @@ export function faltanClavesLLM(proveedores: unknown): boolean {
   const listas = proveedores.map((p) => (p && typeof p === 'object' ? (p as { claves?: unknown }).claves : undefined));
   if (!listas.every(Array.isArray)) return false;
   return listas.every((c) => (c as unknown[]).length === 0);
+}
+
+// Lo que se dice al engancharse a una ruta que ya estaba en marcha (al pulsar «Ejecutar» o al abrir otra ventana)
+export function mensajeEnganche(en: RutaEnMarcha): string {
+  const ruta = en.goId ? `${en.goId}${en.descripcion ? ` (${en.descripcion})` : ''}` : 'una ruta';
+  return `Ya se estaba ejecutando ${ruta}: aquí ves su progreso y su resultado.`;
 }
