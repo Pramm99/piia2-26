@@ -274,17 +274,26 @@ def test_tu_criterio_usa_la_celula_y_el_log2fc_de_la_ruta(puente):
     ({"gemini": "cupo", "groq": "sin_clave"}, "límite diario"),
     ({"gemini": "fallo", "groq": "fallo"}, "Gemini: no responde (servicio o red caídos)"),
 ])
-def test_sin_acceso_al_llm_la_ruta_no_se_da_por_buena(puente, monkeypatch, tmp_path, agotados, motivo):
-    """Si alguna pregunta se queda sin respuesta porque no se pudo acceder al LLM, la ruta termina en error con un
-    mensaje claro, sin Fase 3 ni veredicto: un resultado con genes «pendiente» parecería una conclusión."""
+def test_sin_acceso_al_llm_la_ruta_termina_con_aviso(puente, monkeypatch, tmp_path, agotados, motivo):
+    """Si alguna pregunta se queda sin respuesta porque no se pudo acceder al LLM, la ruta termina igualmente (con
+    lo que sí se pudo decidir, p. ej. por Gene Ontology) y el resultado lleva el aviso de que no fue del todo
+    correcta, con el motivo; la interfaz marca los genes a los que les falta la respuesta."""
     mod, base = puente
     llm = {"llamadas": 0, "reutilizadas": 2, "pendientes": 3, "tokens": 0, "agotados": agotados}
     llamadas = simular_fases(mod, monkeypatch, tmp_path, llm=llm)
     assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
     d = esperar(base)
-    assert d["estado"] == "error" and d["sin_llm"] is True and "resultado" not in d and "fase3" not in llamadas
-    assert d["error"].startswith("No se pudo ejecutar la ruta correctamente: no se pudo acceder al modelo de lenguaje")
-    assert motivo in d["error"] and "⚙ → token-api" in d["error"] and "3 preguntas" in d["error"]
+    assert d["estado"] == "terminado" and llamadas.get("fase3") is True
+    aviso = d["resultado"]["aviso_llm"]
+    assert aviso.startswith("La ruta no se ejecutó del todo correctamente: no se pudo acceder al modelo de lenguaje")
+    assert motivo in aviso and "⚙ → token-api" in aviso and "3 preguntas" in aviso
+
+
+def test_sin_preguntas_pendientes_no_hay_aviso(puente, monkeypatch, tmp_path):
+    mod, base = puente
+    simular_fases(mod, monkeypatch, tmp_path)
+    assert pedir(base + "/ejecutar-ruta", RUTA)[0] == 202
+    assert esperar(base)["resultado"]["aviso_llm"] is None
 
 
 def test_el_estado_dice_cuanto_falta_de_las_descargas(puente, monkeypatch, tmp_path):

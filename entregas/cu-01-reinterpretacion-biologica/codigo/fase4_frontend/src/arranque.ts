@@ -37,9 +37,7 @@ export function mensajeEnganche(en: RutaEnMarcha): string {
   return `Ya se estaba ejecutando ${ruta}: aquí ves su progreso y su resultado.`;
 }
 
-// Aviso cuando una ruta termina en error. Si no se pudo acceder al LLM (sin clave, sin cupo o sin servicio), el
-// puente ya da el mensaje completo y la ruta no se da por buena: va con el botón que abre ⚙ → token-api.
-export function avisoDeError(estado: { fase?: number; error?: string; sin_llm?: boolean }): { msg: string; tokens: boolean } {
-  if (estado.sin_llm) return { msg: estado.error || 'No se pudo acceder al modelo de lenguaje.', tokens: true };
+// Aviso cuando una ruta termina en error (la falta de respuestas del LLM no lo es: ver src/faltaLLM.ts)
+export function avisoDeError(estado: { fase?: number; error?: string }): { msg: string; tokens: boolean } {
   return { msg: `Error en la Fase ${estado.fase ?? '?'}: ${estado.error ?? 'desconocido'}`, tokens: false };
 }

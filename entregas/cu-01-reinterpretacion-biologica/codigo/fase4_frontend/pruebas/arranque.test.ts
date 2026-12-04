@@ -39,9 +39,7 @@ test('mensaje al engancharse a una ruta que ya estaba en marcha', () => {
     'Ya se estaba ejecutando una ruta: aquí ves su progreso y su resultado.');
 });
 
-test('el error de una ruta sin acceso al LLM se enseña tal cual y con el botón de añadir clave', () => {
-  const msg = 'No se pudo ejecutar la ruta correctamente: no se pudo acceder al modelo de lenguaje y 3 preguntas…';
-  assert.deepEqual(avisoDeError({ estado: 'error', fase: 2, error: msg, sin_llm: true }), { msg, tokens: true });
+test('el error de una ruta se enseña con la fase', () => {
   assert.deepEqual(avisoDeError({ estado: 'error', fase: 1, error: 'RuntimeError: sin evidencia' }),
     { msg: 'Error en la Fase 1: RuntimeError: sin evidencia', tokens: false });
 });

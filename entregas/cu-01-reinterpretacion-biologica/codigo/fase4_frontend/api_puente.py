@@ -283,11 +283,8 @@ MOTIVOS_LLM = {"cupo": "sin cupo diario en todas sus claves", "clave": "su clave
                "sin_clave": "no tiene ninguna clave", "fallo": "no responde (servicio o red caídos)"}
 
 
-class SinLLM(RuntimeError):
-    """Alguna pregunta se quedó sin respuesta porque no se pudo acceder al LLM: la ruta no se da por buena."""
-
-
 def mensaje_sin_llm(llm: dict) -> str:
+    """Aviso de una ruta a la que le faltan respuestas del LLM: termina igualmente, con lo que sí se pudo decidir."""
     n, agotados = llm["pendientes"], llm.get("agotados") or {}
     preguntas = "1 pregunta se quedó" if n == 1 else f"{n} preguntas se quedaron"
     motivos = [agotados.get(p) for p in NOMBRES_LLM]
@@ -300,8 +297,10 @@ def mensaje_sin_llm(llm: dict) -> str:
     else:
         detalle = "; ".join(f"{NOMBRES_LLM.get(p, p)}: {MOTIVOS_LLM.get(m, m)}" for p, m in agotados.items())
         causa = (f" ({detalle})." if detalle else ".") + " Revisa las claves en ⚙ → token-api o vuelve a intentarlo más tarde."
-    return (f"No se pudo ejecutar la ruta correctamente: no se pudo acceder al modelo de lenguaje y {preguntas} sin "
-            f"respuesta{causa} Lo ya respondido queda guardado: al repetirla solo se pregunta lo que falta.")
+    return (f"La ruta no se ejecutó del todo correctamente: no se pudo acceder al modelo de lenguaje y {preguntas} "
+            f"sin respuesta{causa} Abajo está el resultado con lo que sí se pudo decidir; los genes a los que les "
+            f"falta la respuesta lo indican. Lo ya respondido queda guardado: al repetirla solo se pregunta lo que "
+            f"falta.")
 
 
 ESTUDIO_BASE = f3_config.ESTUDIO  # el de codigo/estudio.json
@@ -530,8 +529,6 @@ def ejecutar_ruta(ruta: dict):
             _actualizar(fase=2)
             excel_f2, llm = _fase2(carpeta, excel_f1)
             tiempos["fase2"] = round(time.time() - t0)
-            if llm["pendientes"]:  # sin todas las respuestas, el veredicto no sería el de la ruta
-                raise SinLLM(mensaje_sin_llm(llm))
 
             t0 = time.time()
             _actualizar(fase=3)
@@ -545,6 +542,7 @@ def ejecutar_ruta(ruta: dict):
             "genes": genes,
             "resumen": resumen,
             "llm": llm,
+            "aviso_llm": mensaje_sin_llm(llm) if llm["pendientes"] else None,
             "tiempos": tiempos,
             "carpeta": str(carpeta),
             "estudio": _estudio_json(e),
@@ -553,8 +551,6 @@ def ejecutar_ruta(ruta: dict):
             "nombre_excel": f"fase3_scoring_{carpeta.name}.xlsx",
         }
         _actualizar(estado="terminado", fase=4, resultado=resultado)
-    except SinLLM as exc:
-        _actualizar(estado="error", error=str(exc), sin_llm=True)
     except Exception as exc:
         traceback.print_exc()
         _actualizar(estado="error", error=f"{type(exc).__name__}: {exc}")
