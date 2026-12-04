@@ -12,8 +12,8 @@ Este documento separa tres columnas:
   no son de ninguna ruta. Cada fila indica de cuál es.
 - **Excel completo:** ejecución de referencia del 2026-11-13 sobre los dos Excels de CIMUS.
 - **A mano:** lo que tendría que hacer una persona para llegar al mismo resultado. El volumen de trabajo es real
-  (sale de las mismas ejecuciones); el tiempo **no está medido**, es una estimación con los supuestos indicados, y el
-  acierto frente a una persona tampoco (ver el final).
+  (sale de las mismas ejecuciones), y el tiempo es una estimación con los supuestos indicados. Hay una medida real con
+  una persona experta de CIMUS: GO:0072676, unas 2 h, con su concordancia gen a gen con el sistema (ver el final).
 
 ## Tamaño de la entrada
 
@@ -27,7 +27,7 @@ Este documento separa tres columnas:
 
 | KPI | Una ruta | Excel completo | A mano (estimación) |
 |---|---|---|---|
-| Tiempo total | **Entre 2,4 y 21,9 min**, según lo rápido que responda Europe PMC. 25/11: **21,9 min** (Fase 1: 17,3 min; Fase 2: 4,6 min; Fase 3: < 1 s). 13/11: 2,4 min (Fase 1: 90 s; Fase 2: 52 s; Fase 3: 1 s) | Fase 1 en frío: casi 1 h. Fase 2: unas 2–2,5 h de reloj (51 min de tiempo de modelo; 279 llamadas tardaron 42 min en el último relanzamiento). Fase 3: segundos | **1,5 h aprox.** para la ruta; **unas 350 h** para el Excel completo |
+| Tiempo total | **Entre 2,4 y 21,9 min**, según lo rápido que responda Europe PMC. 25/11: **21,9 min** (Fase 1: 17,3 min; Fase 2: 4,6 min; Fase 3: < 1 s). 13/11: 2,4 min (Fase 1: 90 s; Fase 2: 52 s; Fase 3: 1 s) | Fase 1 en frío: casi 1 h. Fase 2: unas 2–2,5 h de reloj (51 min de tiempo de modelo; 279 llamadas tardaron 42 min en el último relanzamiento). Fase 3: segundos | **1,5 h aprox.** para la ruta; **unas 350 h** para el Excel completo. Medido: **unas 2 h** para GO:0072676 (18 genes), por una persona experta de CIMUS |
 | Tiempo por gen (una ruta, en frío) | 25/11: **unos 2 min por gen** (119 s: 94 s de Fase 1 y 25 s de Fase 2). 13/11: 13 s por gen | Fase 1: unos 16 s por gen (224 genes en casi 1 h), porque las rutas comparten genes y cada artículo se descarga una vez | — |
 | Llamadas al LLM | 8. 25/11: 3 a Gemini y 5 a gpt-oss, porque Gemini respondió cinco veces seguidas «modelo saturado» (HTTP 503) y se pasó al respaldo; 35 s de modelo, el resto de la Fase 2 fueron esperas entre reintentos. 13/11: 8 a Gemini | 920 a Gemini; 7 a gpt-oss como respaldo | — |
 | Tokens | 25/11: **19.555**. 13/11: 16.724 (14.932 de entrada, 1.792 de salida) | 2,63 M en Gemini; unos 20 K en gpt-oss | — |
@@ -92,14 +92,47 @@ quedarse con la mayoría (multiplica las llamadas al LLM y el tiempo, con un cup
 
 ## Acierto frente a una persona
 
-No hay todavía una medida frente a una persona:
+**Medido con una persona experta de CIMUS (#38, revisión del 2026-12-04).** Miguel resolvió a mano
+GO:0072676 *lymphocyte migration* (está en las dos listas: 9 genes *up* y 9 *down*). Para cada gen anotó la función, el
+efecto sobre la migración, lo que significa para la ruta según la dirección del gen y la fuente (GO, artículos o las
+dos). Tardó **unas 2 horas**. El sistema se compara con la ejecución de referencia del 2026-11-13 (Excel completo),
+que incluye esta ruta.
 
-- El benchmark (ADR-005) mide a Gemini contra el gold set: exactitud del 84 %, precisión de los signos del 72 % y
-  cobertura del 40 %. Pero el gold set lo etiquetaron anotadores Claude a ciegas, no expertos humanos, así que el
-  acierto puede estar inflado.
-- Los tiempos a mano de la tabla son estimaciones.
+| KPI | Sistema | A mano (Miguel) |
+|---|---|---|
+| Tiempo | Con cachés, 9–20 s por ruta desde la interfaz; en frío no se ha medido para esta ruta (en GO:0072678, entre 13 s y 2 min por gen) | **unas 2 h** (unos 6,7 min por gen) |
+| Genes con conclusión (cobertura) | 11 de 18 (61 %): 8 a favor de la migración y 3 en contra | 13 de 18 (72 %): 9 a favor y 4 en contra |
+| Lectura de la ruta | NPS 0,455 → **activada** | (9 − 4) / 13 = 0,385 → **activada** con los mismos umbrales |
 
-**Cómo convertirlo en KPI real** (encargado a CIMUS, sin fecha de entrega; #38): que una persona haga GO:0072678 a mano con cronómetro y sin ver el
-resultado del sistema. Por cada uno de los 11 genes: buscar en PubMed, elegir los abstracts, decidir el signo (`+1`,
-`−1` o sin signo) con su cita y apuntar los minutos. Con eso se obtienen el tiempo real por gen y por ruta, la
-concordancia gen a gen con el sistema y el NPS a mano.
+**Concordancia gen a gen** (contribución a la ruta = efecto del gen × su dirección):
+
+| Caso | Genes | KPI |
+|---|---|---|
+| Los dos concluyen y coinciden | APOD, ASCL2, CCL3, CKLF, CXCL13, GPR183, ICAM1, ITGAL, STK10, TNFSF14, XCL1 | **11 de 11: cuando el sistema da conclusión, coincide siempre con el experto** |
+| Los dos concluyen y discrepan | — | **0 signos contrarios** |
+| Ninguno concluye | CCL4, CRTAM, GATA3, MYO1G, TBX21 | 5 |
+| El experto concluye y el sistema no | CCR7 (+1), TNFRSF14 (−1) | 2 |
+| El sistema concluye y el experto no | — | 0 |
+
+En total coinciden **16 de 18 genes (89 %)**, y la única diferencia es de cobertura: hay genes en los que el sistema
+no da conclusión y el experto sí. En los dos, el LLM se inclinaba hacia el mismo signo que el experto, pero el código no
+lo aceptó:
+
+- **CCR7** (PMID 18379575): el modelo dice que aumenta la migración, con confianza 70, por debajo del umbral de 80
+  (`baja_confianza`). La anotación de GO no tiene dirección (`sin_signo`), así que tampoco hay coincidencia con GO que
+  la rescate. El experto lo saca de GO.
+- **TNFRSF14** (PMID 27777084): el artículo es una revisión que solo lo nombra entre los genes del *homing* de
+  linfocitos. El modelo da confianza 30 y además la cita no se verifica, porque el abstract trae caracteres
+  corruptos (`cita_no_verificada`). La anotación de GO que lo daría positivo es IBA (inferida por filogenia, no
+  experimental), así que el triaje la mandó al LLM.
+
+**Lectura.** No concluir es la forma que tiene el sistema de no equivocarse: deja sin signo lo que el abstract no
+sostiene con una cita verificada y confianza suficiente (ADR-003), y en esta ruta no ha dado ningún signo que el
+experto contradiga. El coste es la cobertura (61 % frente a 72 %), y esos genes son los que la interfaz enseña con
+la cita y hacia dónde se inclinaba el LLM, para que el experto los fije en «Tu criterio». Si se fijan CCR7 y
+TNFRSF14 como dice el experto, el NPS del sistema pasa a (9 − 4) / 13 = 0,385, el mismo que el suyo.
+
+**Cautelas:** es una sola ruta y una sola persona. El gold set del benchmark (exactitud del 84 % y precisión de los
+signos del 72 % para Gemini, ADR-005) lo etiquetaron anotadores Claude a ciegas, así que sigue siendo la única
+medida sobre más casos. La estimación a mano de la tabla de tiempos (8 min por par y abstract, unos 171 min para
+estos 18 pares y 27 abstracts) resultó más alta que lo medido (unos 120 min).

@@ -4,7 +4,7 @@ Este fichero contiene las instrucciones operativas para asistentes de IA (Claude
 
 ## El proyecto en tres líneas
 * Para cada par (gen, ruta GO) de los dos Excels de CIMUS (células NK en cáncer de cabeza y cuello) se decide si el gen **activa** (`+1`), **inhibe** (`−1`) o **no cambia** (`neutro`) la ruta, o si **no se sabe** (`UNKNOWN`).
-* El signo sale de Gene Ontology cuando basta y, si no, de **dos LLM gratuitos** que leen los abstracts de PubMed, con una cita literal verificada.
+* El signo sale de Gene Ontology cuando basta y, si no, de **un LLM gratuito** que lee los abstracts de PubMed, con una cita literal verificada (y un segundo LLM gratuito que solo responde si el primero falla).
 * Con esos signos y la dirección de expresión de cada gen se calcula el *Net Pathway Score* de cada ruta.
 
 ## Dónde está cada cosa
@@ -88,5 +88,5 @@ python empaquetado/construir.py          # Fase 4: programa de Windows e instala
 ## Estado y pendientes
 El estado de cada componente está en la tabla de [`ARCHITECTURE.md`](ARCHITECTURE.md). Los grandes pendientes son:
 
-* la revisión a mano de las 20 rutas `Sensible_al_peso`, que hace CIMUS (#33, bloqueada a la espera de CIMUS, como el cronometraje de #38);
+* la revisión a mano de las 20 rutas `Sensible_al_peso`, que hace CIMUS (#33, bloqueada a la espera de CIMUS);
 * probar el instalador en otro ordenador, sin Python, Node ni las cachés del equipo (quedó sin hacer al cerrar #50).
