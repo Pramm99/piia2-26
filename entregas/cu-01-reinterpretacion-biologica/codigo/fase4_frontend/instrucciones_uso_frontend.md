@@ -59,7 +59,7 @@ npm run dev
 Se abre en `http://localhost:5173/`. Arriba aparece **● Motor Python conectado** cuando el puente responde. El botón
 **Fondo blanco / Fondo oscuro** de la cabecera cambia el tema, y el navegador lo recuerda para la próxima vez.
 
-**Claves.** La rueda ⚙ de arriba a la derecha abre un mini-menú; en **token-api** se pegan las claves de
+**Ajustes.** La rueda ⚙ de arriba a la derecha abre un mini-menú con dos opciones. En **token-api** se pegan las claves de
 **Gemini** (el modelo principal) y de **Groq** (el respaldo), varias de cada una si se tienen de varias cuentas:
 pega la clave en el campo de su proveedor y pulsa **Añadir**; la papelera la quita. Se usan en el orden de la lista:
 
@@ -75,7 +75,7 @@ la papelera lo quita. De NCBI (PubMed) se descargan los artículos y abstracts d
 ella va a 10 peticiones por segundo en vez de 3. El correo es el contacto que NCBI pide a quien usa su servicio. Cada
 apartado dice para qué sirve esa API y enlaza a la página donde se saca la clave gratis.
 
-Al final está **Caducidad de los artículos**: las búsquedas de artículos (Europe PMC, gene2pubmed y GeneRIF) y los
+La otra opción, **Caducidad de datos**, abre su propio panel: las búsquedas de artículos (Europe PMC, gene2pubmed y GeneRIF) y los
 ficheros de Gene Ontology se vuelven a descargar cuando tienen más de ese número de días (60 por defecto, de 1 a 365),
 por si han salido artículos nuevos. Cambiarlo es bajo tu responsabilidad: con más días pueden faltar artículos
 recientes; con menos, cada ruta tarda más (unos 10 min) y pide clave del LLM para los artículos nuevos. Las respuestas
@@ -152,7 +152,7 @@ Tarda unos segundos con las cachés y unos 2–3 minutos en frío (`docs/kpis.md
 | `api_puente.py` | Puente HTTP con las Fases 1 → 2 → 3 (`/salud`, `/ejecutar-ruta`, `/estado`), el recálculo de «Tu criterio» (`/criterio`), las claves del LLM (`/claves`) y, si existe `dist/` (`npm run build`), la interfaz compilada en `/`. |
 | `src/App.tsx` | Interfaz: Excels de rutas, elección y ejecución de la ruta, veredicto, tarjetas por fase, tabla de genes y «Tu criterio». |
 | `src/ExcelResultados.tsx` | Excel de resultados que acumula las rutas ejecutadas, con su vista previa. |
-| `src/TokenApi.tsx` | Rueda ⚙ de la cabecera y panel token-api para añadir y quitar las claves de Gemini y Groq, y la clave y el correo de NCBI, con lo que hace cada API. |
+| `src/TokenApi.tsx` | Rueda ⚙ de la cabecera con dos paneles: token-api, para añadir y quitar las claves de Gemini y Groq y la clave y el correo de NCBI, con lo que hace cada API, y Caducidad de datos, con los días que valen los artículos descargados. |
 | `src/Progreso.tsx` | Rueda de carga, barra con el porcentaje (estimado por fases) y contador de tiempo de la ejecución. |
 | `src/comun.ts` | Utilidades compartidas: carga de SheetJS (desde el CDN, para leer y escribir Excel) y formatos. |
 | `src/index.css` | Paletas de colores del tema oscuro y del claro. |

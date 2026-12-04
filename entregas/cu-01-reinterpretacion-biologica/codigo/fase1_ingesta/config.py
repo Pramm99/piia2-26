@@ -61,11 +61,11 @@ def ncbi():
 
 # --- Caducidad de las cachés de artículos (specs/caducidad-caches.md) ---
 # Las búsquedas de artículos (Europe PMC, gene2pubmed, GeneRIF) y los ficheros de GO se vuelven a descargar
-# cuando tienen más de DIAS_CACHE días, por si han salido artículos nuevos. Se cambia en ⚙ → token-api.
+# cuando tienen más de DIAS_CACHE días, por si han salido artículos nuevos. Se cambia en ⚙ → Caducidad de datos.
 DIAS_CACHE_DEFECTO = 60
 DIAS_CACHE_MIN, DIAS_CACHE_MAX = 1, 365
 MENSAJE_SIN_CONEXION = ("Sin conexión a internet: esta ruta necesita artículos que no están en la caché o que "
-                        "tienen más de {dias} días. Conéctate o sube los días en ⚙ → token-api.")
+                        "tienen más de {dias} días. Conéctate o sube los días en ⚙ → Caducidad de datos.")
 
 
 def dias_validos(valor):

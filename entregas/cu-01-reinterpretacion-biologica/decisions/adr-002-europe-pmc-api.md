@@ -44,7 +44,7 @@ Los genes de inmunoglobulina (lista de HGNC) se apartan antes del cruce y no sig
 8. **Tolerancia a fallos:** un PMID que no existe o no tiene abstract no interrumpe el lote; los confirmados sin abstract se registran como cadena vacía y los que fallan por red se reintentan en la siguiente ejecución.
 
 Aceptamos los compromisos asociados:
-* **El GAF y el OBO se renuevan a los `DIAS_CACHE` días** (60 por defecto, configurable en ⚙ → token-api; [spec de caducidad](../specs/caducidad-caches.md)) para incorporar anotaciones nuevas, así que dos ejecuciones separadas por más de ese plazo pueden usar anotaciones distintas.
+* **El GAF y el OBO se renuevan a los `DIAS_CACHE` días** (60 por defecto, configurable en ⚙ → Caducidad de datos; [spec de caducidad](../specs/caducidad-caches.md)) para incorporar anotaciones nuevas, así que dos ejecuciones separadas por más de ese plazo pueden usar anotaciones distintas.
 * **Las fuentes externas no son instantáneas fechadas:** GeneRIF y Europe PMC cambian con el tiempo, y Europe PMC ordena por relevancia. Volver a descargarlas puede cambiar los PMIDs elegidos, así que sus cachés no son del todo desechables. Por eso caducan a los mismos `DIAS_CACHE` días que el GAF: así entran los artículos nuevos.
 * **Una mención en la misma frase no garantiza que el abstract trate el efecto del gen.** Eso lo decide la Fase 2.
 * **Solo título y abstract:** la ingesta se limita al título y el abstract de PubMed, sin texto completo.

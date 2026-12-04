@@ -151,4 +151,4 @@ def test_sin_conexion_da_mensaje_claro(monkeypatch):
     monkeypatch.setattr(main, "descargar_archivo", sin_red)
     with pytest.raises(RuntimeError, match="Sin conexión a internet") as e:
         main.ejecutar_fase_1()
-    assert "⚙ → token-api" in str(e.value) and "60 días" in str(e.value)
+    assert "⚙ → Caducidad de datos" in str(e.value) and "60 días" in str(e.value)

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { colorLectura, formatoNPS, loadXLSX, mensaje, MOTIVO_AGOTADO, NOMBRE_PROVEEDOR } from './comun';
 import ExcelResultados from './ExcelResultados';
-import { MenuAjustes, PanelTokens } from './TokenApi';
+import { MenuAjustes, PanelCaducidad, PanelTokens } from './TokenApi';
 import Progreso, { Girador } from './Progreso';
 import Logo from './Logo';
 import { celulaPenaliza, celulasQuePesanEntero, ESTUDIO_NK, EstudioContexto, etiquetaEstudio, extrasVersion2, leerEstudio, leerTablaLog2fc, TIPO_CELULAR_TEXTO, VERSION_2, type Estudio } from './estudio';
@@ -456,6 +456,8 @@ export default function App() {
   const [feedback, setFeedback] = useState<{ type: 'info' | 'ok' | 'err'; msg: string; tokens?: boolean } | null>(null);
   const [panelTokens, setPanelTokens] = useState(false);
   const cerrarTokens = useCallback(() => setPanelTokens(false), []);
+  const [panelCaducidad, setPanelCaducidad] = useState(false);
+  const cerrarCaducidad = useCallback(() => setPanelCaducidad(false), []);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [abierto, setAbierto] = useState<string | null>(null);
   const [criterio, setCriterio] = useState<Record<string, Criterio>>({});
@@ -766,11 +768,12 @@ export default function App() {
             {tema === 'oscuro' ? <Sun size={15} /> : <Moon size={15} />}
             <span>{tema === 'oscuro' ? 'Fondo blanco' : 'Fondo oscuro'}</span>
           </button>
-          <MenuAjustes onTokenApi={() => setPanelTokens(true)} />
+          <MenuAjustes onTokenApi={() => setPanelTokens(true)} onCaducidad={() => setPanelCaducidad(true)} />
         </div>
       </header>
 
       {panelTokens && <PanelTokens api={API_URL} onCerrar={cerrarTokens} />}
+      {panelCaducidad && <PanelCaducidad api={API_URL} onCerrar={cerrarCaducidad} />}
 
       {/* FEEDBACK */}
       {feedback && (

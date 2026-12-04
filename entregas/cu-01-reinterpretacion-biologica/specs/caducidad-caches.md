@@ -5,7 +5,7 @@ Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las
 
 ## Objetivos
 * Los datos que dicen **qué artículos hay** caducan a los N días y se vuelven a descargar en la siguiente ejecución que los necesite.
-* N se cambia desde ⚙ → token-api, en una sección nueva debajo de NCBI, con un aviso: más días significa que pueden faltar artículos recientes.
+* N se cambia desde ⚙ → Caducidad de datos, la segunda opción de la rueda de ajustes (la primera es token-api), con un aviso: más días significa que pueden faltar artículos recientes.
 * La línea de comandos (`fase1_ingesta/main.py`) usa el mismo N que la interfaz.
 
 ## Fuera de alcance
@@ -25,7 +25,7 @@ Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las
 * **Fecha de cada dato:** `fuentes/cache.py` guarda junto a cada caché que caduca un fichero `<caché>.fechas.json` con la fecha de descarga de cada clave. Al cargar, deja fuera las claves con más de N días. Al guardar, pone la fecha de hoy a las claves nuevas y a las caducadas que se han vuelto a descargar. En disco no se borra nada: lo caducado que no se pudo volver a descargar (por ejemplo, sin red) sigue con su fecha vieja, y subir los días en ⚙ lo recupera. Como todas las fuentes descargan lo que falta en la caché, lo caducado se vuelve a buscar sin cambiar cada fuente. Las claves sin fecha (las de una caché anterior a la caducidad) toman la fecha de modificación del fichero. Caduca lo que tiene **más** de N días.
 * **GAF y OBO:** `red.descargar_archivo` los vuelve a descargar si su descarga, apuntada en `<fichero>.fecha` (o, si falta, la fecha de modificación), tiene más de N días ([ADR-002](../decisions/adr-002-europe-pmc-api.md)).
 * **Dónde vive N:** `DIAS_CACHE` en `codigo/.env`, igual que el correo de NCBI (no es secreto, pero es configuración de quien usa el programa). Se lee en cada ejecución (`config.dias_cache()`). Si no está o no es un entero de 1 a 365, vale 60.
-* **Puente e interfaz:** `GET /claves` devuelve los días (`cache`) y `POST /claves` con `{"proveedor": "cache", "accion": "guardar", "dias": n}` los cambia, como con NCBI. En ⚙ → token-api, debajo de NCBI, aparece «Caducidad de los artículos» con los días, el aviso y un campo para cambiarlos.
+* **Puente e interfaz:** `GET /claves` devuelve los días (`cache`) y `POST /claves` con `{"proveedor": "cache", "accion": "guardar", "dias": n}` los cambia, como con NCBI. La rueda ⚙ tiene dos opciones, **token-api** y **Caducidad de datos**; la segunda abre su propio panel con los días, el aviso y un campo para cambiarlos.
 * **Sin internet:** si la ruta necesita descargar algo (datos nuevos o caducados), la Fase 1 para con «Sin conexión a internet: esta ruta necesita artículos que no están en la caché o que tienen más de N días. Conéctate o sube los días en ⚙ → token-api.» en vez de seguir con menos artículos. Europe PMC y la descarga de abstracts guardan antes lo ya descargado.
 * **Fase 2:** lee `cache_mygene.json` (los alias del gen para el prompt) sin caducidad, así que no va a la red ni renueva los alias por su cuenta.
 * **Programa de escritorio:** `empaquetado/construir.py` copia junto a cada caché y fichero que caduca su fichero de fechas, con las fechas reales; al instalar, los ficheros se descomprimen con la fecha del día y, sin ellas, los datos viejos parecerían nuevos.
@@ -46,8 +46,8 @@ Las cachés de la Fase 1 guardan qué artículos tiene cada gen y cada ruta. Las
 * [x] ✅ **Claves sin fecha y ficheros de fechas rotos** (`tests/test_cache.py`): toman la fecha de modificación de la caché, sin fallar.
 * [x] ✅ **N mal escrito** (`tests/test_cache.py`): «treinta», 0, −5, vacío, 400 o 12.5 dan 60.
 * [x] ✅ **GAF y OBO** (`tests/test_red.py`): con una descarga de hace 64 días se vuelven a descargar y se apunta la fecha de hoy; con una de hace 14, no.
-* [x] ✅ **Sin internet** (`tests/test_cache.py`): Europe PMC no se traga la falta de conexión y la Fase 1 para con el mensaje, que nombra los días y ⚙ → token-api. Lo caducado sigue en disco y, con más días, se usa sin red.
+* [x] ✅ **Sin internet** (`tests/test_cache.py`): Europe PMC no se traga la falta de conexión y la Fase 1 para con el mensaje, que nombra los días y ⚙ → Caducidad de datos. Lo caducado sigue en disco y, con más días, se usa sin red.
 * [x] ✅ **Fase 2 sin red** (`tests/test_cache.py`): lee los alias de MyGene sin caducidad.
-* [x] ✅ **⚙ → token-api** (`tests/test_puente_claves.py`; a mano con el puente, 04/12): 60 por defecto; guardar 90 escribe `DIAS_CACHE=90` sin tocar el resto del `.env` y la Fase 1 lo lee sin reiniciar; 0, 366, un texto o un decimal se rechazan; si `DIAS_CACHE` está en el entorno del sistema, no se puede cambiar; desde otra web, 403.
+* [x] ✅ **⚙ → Caducidad de datos** (`tests/test_puente_claves.py`; a mano con el puente y en Chrome, 04/12): la rueda muestra las dos opciones y la caducidad no aparece en token-api; 60 por defecto; guardar 90 escribe `DIAS_CACHE=90` sin tocar el resto del `.env` y la Fase 1 lo lee sin reiniciar; 0, 366, un texto o un decimal se rechazan; si `DIAS_CACHE` está en el entorno del sistema, no se puede cambiar; desde otra web, 403.
 * [x] ✅ **Programa de escritorio** (`tests/test_construir.py`): lleva `cache_epmc_busquedas.json.fechas.json` y `goa_human.gaf.gz.fecha` con las fechas de los ficheros originales.
 * [x] ✅ **Sin cambios en el resultado** (a mano, 04/12): GO:0072676 con las cachés reales da NPS 0,455, `activada`, sin llamadas al LLM, y crea los ficheros de fechas (13/11 en las búsquedas, 10/11 en MyGene y 26/10 en GO).
